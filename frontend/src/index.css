@@ -1,0 +1,14 @@
+html {
+  background: #f5f7fa;
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  min-width: 1080px;
+  background: #f5f7fa;
+  color: #17212b;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}

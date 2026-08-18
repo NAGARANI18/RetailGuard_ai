@@ -1,0 +1,41 @@
+# --- Backend (Python / FastAPI) ---
+backend/__pycache__/
+backend/**/__pycache__/
+backend/**/*.pyc
+backend/venv/
+backend/.pytest_cache/
+backend/data/*.db
+
+# Runtime data — uploaded files, generated clean/error CSVs, and the
+# retired quarantine workflow's leftovers. Never source, always
+# regenerated from a real upload; never belongs in version control
+# (this pile alone is currently ~7.9GB).
+backend/uploads/
+backend/incoming/
+backend/outputs/
+backend/quarantine/
+backend/repaired/
+
+# --- Frontend (React / Vite) ---
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/*.local
+frontend/logs
+frontend/*.log
+
+# The abandoned early prototype this project outgrew — its own
+# node_modules only, so its source is still captured once in git
+# history before removal.
+frontend_legacy_incomplete/node_modules/
+
+# --- Editors / OS ---
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
