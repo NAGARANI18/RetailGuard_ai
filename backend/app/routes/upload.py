@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import User
+from app.paths import UPLOAD_DIR
 from app.services.db_writer import record_dataset_upload
 from app.services.security import require_roles, user_can_access_branch
 
@@ -18,20 +19,6 @@ from app.services.security import require_roles, user_can_access_branch
 router = APIRouter(
     prefix="/upload",
     tags=["Upload"]
-)
-
-
-# =========================================================
-# DIRECTORIES
-# =========================================================
-
-BASE_DIR = Path(__file__).resolve().parents[2]
-
-UPLOAD_DIR = BASE_DIR / "uploads"
-
-UPLOAD_DIR.mkdir(
-    parents=True,
-    exist_ok=True
 )
 
 

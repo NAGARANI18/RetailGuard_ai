@@ -259,9 +259,14 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .rule-row-scope { color: var(--rg-text-muted); font-size: 11px; }
 .rule-delete-button { border: 1px solid var(--rg-danger); background: #fff; color: var(--rg-danger); border-radius: 7px; padding: 7px 13px; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .rule-delete-button:hover { background: var(--rg-danger-soft); }
-.score-metric strong { color: var(--rg-green-dark); }
-.mini-score-ring { width: 52px; height: 52px; flex: 0 0 52px; border-radius: 50%; padding: 5px; background: #e3efe9; }
-.mini-score-ring > div { width: 100%; height: 100%; border-radius: 50%; background: conic-gradient(var(--rg-green) var(--score, 0deg), #e4eaee 0deg); position: relative; }
+/* Score tiers — the ring and the number both reflect how good the
+   score actually is, not a fixed green regardless of value. */
+.score-good { --tier-color: var(--rg-green); --tier-color-dark: var(--rg-green-dark); --tier-soft: #e3efe9; }
+.score-warning { --tier-color: var(--rg-warning); --tier-color-dark: var(--rg-warning); --tier-soft: var(--rg-warning-soft); }
+.score-danger { --tier-color: var(--rg-danger); --tier-color-dark: var(--rg-danger); --tier-soft: var(--rg-danger-soft); }
+.score-metric strong { color: var(--tier-color-dark); }
+.mini-score-ring { width: 52px; height: 52px; flex: 0 0 52px; border-radius: 50%; padding: 5px; background: var(--tier-soft); }
+.mini-score-ring > div { width: 100%; height: 100%; border-radius: 50%; background: conic-gradient(var(--tier-color) var(--score, 0deg), #e4eaee 0deg); position: relative; }
 .mini-score-ring > div::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: #fff; }
 .dashboard-panels { margin-top: 14px; display: grid; grid-template-columns: 1.15fr .85fr; gap: 14px; }
 .panel { background: #fff; border: 1px solid var(--rg-border); border-radius: 12px; box-shadow: var(--rg-shadow); }

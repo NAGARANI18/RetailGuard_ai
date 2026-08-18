@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Dict, Optional
 import json
 import math
@@ -8,6 +7,7 @@ import pandas as pd
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.paths import UPLOAD_DIR, REPAIR_DIR, CLEAN_DIR, ERROR_DIR
 from app.services.profiler import profile_dataset
 from app.services.validator import validate_dataset
 from app.services.outlier_detector import detect_outliers
@@ -39,13 +39,8 @@ router = APIRouter(
 
 
 # =========================================================
-# DIRECTORIES
-# =========================================================
-
-BASE_DIR = Path(__file__).resolve().parents[2]
-UPLOAD_DIR = BASE_DIR / "uploads"
-
-# Where the cleaned result actually lands, once run_cleaning() runs.
+# DIRECTORIES (see app/paths.py)
+#
 # CLEAN_DIR matches the exact convention review.py's find_clean_file()
 # already resolves ("<dataset_id>_<original filename>_clean.csv"), so
 # downloads keep working unchanged. ERROR_DIR holds the much smaller
@@ -53,12 +48,7 @@ UPLOAD_DIR = BASE_DIR / "uploads"
 # genuinely couldn't resolve (auto_cleaner.py's "unfixable" records),
 # never the full set of detected issues. A dataset with nothing
 # unfixable simply has no error report at all.
-REPAIR_DIR = BASE_DIR / "repaired"
-CLEAN_DIR = REPAIR_DIR / "clean"
-ERROR_DIR = REPAIR_DIR / "errors"
-
-for directory in (REPAIR_DIR, CLEAN_DIR, ERROR_DIR):
-    directory.mkdir(parents=True, exist_ok=True)
+# =========================================================
 
 
 # =========================================================

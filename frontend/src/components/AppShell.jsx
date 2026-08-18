@@ -109,6 +109,9 @@ function AppShell({ ctx, children }) {
                 <button className={`side-nav ${activePage === "branch-comparison" ? "active" : ""}`} onClick={() => navigate("branch-comparison")}>
                   <span>◫</span> Branch Comparison
                 </button>
+                <button className={`side-nav ${activePage === "quality-trends" ? "active" : ""}`} onClick={() => navigate("quality-trends")}>
+                  <span>▲</span> Quality Trends
+                </button>
                 <button className={`side-nav ${activePage === "users" ? "active" : ""}`} onClick={() => navigate("users")}>
                   <span>☺</span> Users
                 </button>

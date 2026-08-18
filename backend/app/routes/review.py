@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import Dataset, User
+from app.paths import REPAIR_DIR, CLEAN_DIR, ERROR_DIR
 from app.services.security import get_current_user, user_can_access_branch
 
 
@@ -37,26 +38,6 @@ router = APIRouter(
     prefix="/review",
     tags=["Review"],
 )
-
-
-# ============================================================
-# DIRECTORIES
-#
-# Matches app/routes/analysis.py's CLEAN_DIR exactly — that's where
-# cleaning actually writes this file now.
-# ============================================================
-
-BASE_DIR = Path(__file__).resolve().parents[2]
-
-REPAIR_DIR = BASE_DIR / "repaired"
-
-CLEAN_DIR = REPAIR_DIR / "clean"
-
-ERROR_DIR = REPAIR_DIR / "errors"
-
-
-for directory in (REPAIR_DIR, CLEAN_DIR, ERROR_DIR):
-    directory.mkdir(parents=True, exist_ok=True)
 
 
 # ============================================================

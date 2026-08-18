@@ -16,21 +16,15 @@ DATABASE_URL, nothing else) once/if this needs to run somewhere with
 concurrent multi-process access.
 """
 
-from pathlib import Path
-
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker
+
+from app.paths import DATA_DIR
 
 
 # =========================================================
 # DATABASE FILE
 # =========================================================
-
-BASE_DIR = Path(__file__).resolve().parents[1]
-
-DATA_DIR = BASE_DIR / "data"
-
-DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 DATABASE_PATH = DATA_DIR / "retailguard.db"
 

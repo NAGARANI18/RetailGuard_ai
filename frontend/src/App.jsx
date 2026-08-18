@@ -1094,7 +1094,18 @@ function App() {
 
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
-      const suggestedName = backendFile.split("/").pop() || `${type}.csv`;
+
+      // A proper, human-readable name — the original filename plus
+      // what this file actually is — instead of the raw storage
+      // name on disk, which is prefixed with the internal dataset
+      // UUID (e.g. "48ca6a67-..._Sales_January_2019_clean.csv").
+      const originalName =
+        analysis?.dataset?.filename || dataset?.filename || "dataset.csv";
+      const baseName = originalName.replace(/\.csv$/i, "");
+      const suggestedName =
+        type === "errors"
+          ? `${baseName}_errors.csv`
+          : `${baseName}_clean.csv`;
 
       triggerDownload(url, suggestedName);
 

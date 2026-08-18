@@ -1,3 +1,5 @@
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.routes.review import router as review_router
@@ -49,16 +51,29 @@ def on_shutdown():
 
 # =========================================================
 # CORS
+#
+# The local Vite dev server is always allowed. A deployed frontend
+# origin (e.g. https://retailguard.vercel.app) is added via
+# RETAILGUARD_FRONTEND_ORIGINS — a comma-separated list, since a
+# preview-deploy setup often has more than one live URL at once.
 # =========================================================
+
+_default_origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:5174",
+]
+
+_extra_origins = [
+    origin.strip()
+    for origin in os.environ.get("RETAILGUARD_FRONTEND_ORIGINS", "").split(",")
+    if origin.strip()
+]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:5174",
-        "http://127.0.0.1:5174",
-    ],
+    allow_origins=_default_origins + _extra_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

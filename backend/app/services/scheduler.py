@@ -45,18 +45,8 @@ from apscheduler.triggers.interval import IntervalTrigger
 
 from app.db import SessionLocal
 from app.models import Branch, IngestionJob, User
+from app.paths import INCOMING_DIR
 from app.services.security import create_access_token, hash_password
-
-
-# =========================================================
-# DIRECTORIES
-# =========================================================
-
-BASE_DIR = Path(__file__).resolve().parents[2]
-
-INCOMING_DIR = BASE_DIR / "incoming"
-
-INCOMING_DIR.mkdir(parents=True, exist_ok=True)
 
 
 # =========================================================

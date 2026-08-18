@@ -1,5 +1,16 @@
 import { MetricCard, PanelTitle, DonutChart } from "./UI";
 
+// Same thresholds a judge/manager would actually read the number
+// by — 80%+ genuinely looks fine, 50-79% needs attention, below
+// that is a real problem. The ring (and the number next to it)
+// should say that at a glance, not stay green no matter how small
+// the score is.
+function scoreTier(score) {
+  if (score >= 80) return "good";
+  if (score >= 50) return "warning";
+  return "danger";
+}
+
 function Dashboard({ ctx }) {
   const {
     file,
@@ -132,7 +143,7 @@ function Dashboard({ ctx }) {
             />
 
 
-            <div className="metric-card score-metric">
+            <div className={`metric-card score-metric score-${scoreTier(qualityScore)}`}>
 
               <div>
 

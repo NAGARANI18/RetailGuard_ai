@@ -1,0 +1,42 @@
+########################################################
+# RetailGuard AI — Render Blueprint (backend)
+#
+# One long-running Python web service, single worker (the automated
+# ingestion scheduler runs as a background thread inside this same
+# process — more than one worker would mean more than one scheduler
+# competing over the same files), plus one persistent disk mounted at
+# /var/data so the SQLite database and every uploaded/clean/error CSV
+# survive a restart or redeploy — Render's regular filesystem does not.
+#
+# Deploy: connect this repo in the Render dashboard as a Blueprint
+# (New -> Blueprint), or `render blueprint launch` with the Render
+# CLI. RETAILGUARD_SECRET_KEY and RETAILGUARD_FRONTEND_ORIGINS are
+# marked sync: false — set their real values in the dashboard, never
+# commit them here.
+########################################################
+
+services:
+  - type: web
+    name: retailguard-backend
+    runtime: python
+    plan: starter
+    region: oregon
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    disk:
+      name: retailguard-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: RETAILGUARD_DATA_ROOT
+        value: /var/data
+      - key: RETAILGUARD_SECRET_KEY
+        sync: false
+      - key: RETAILGUARD_FRONTEND_ORIGINS
+        sync: false
+      - key: RETAILGUARD_TOKEN_MINUTES
+        value: "480"
