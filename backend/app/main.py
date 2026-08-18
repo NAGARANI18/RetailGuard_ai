@@ -6,7 +6,6 @@ from app.routes.analysis import router as analysis_router
 from app.routes.datasets import router as datasets_router
 from app.routes.branches import router as branches_router
 from app.routes.ingestion import router as ingestion_router
-from app.routes.audit import router as audit_router
 from app.routes.validation_rules import router as validation_rules_router
 from app.routes.analytics import router as analytics_router
 from app.routes.auth import router as auth_router
@@ -20,7 +19,7 @@ from app.services.scheduler import start_scheduler, stop_scheduler
 
 app = FastAPI(
     title="RetailGuard AI",
-    description="Enterprise Data Quality and Quarantine Pipeline",
+    description="Enterprise Data Quality and Auto-Cleaning Pipeline",
     version="2.1.0",
 )
 
@@ -76,7 +75,6 @@ app.include_router(review_router)
 app.include_router(datasets_router)
 app.include_router(branches_router)
 app.include_router(ingestion_router)
-app.include_router(audit_router)
 app.include_router(validation_rules_router)
 app.include_router(analytics_router)
 app.include_router(auth_router)

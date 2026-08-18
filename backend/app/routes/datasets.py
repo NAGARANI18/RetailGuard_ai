@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import Dataset, QualityIssue, QuarantineRecord, User
+from app.models import Dataset, QualityIssue, User
 from app.services.security import (
     get_assigned_branch_ids,
     get_current_user,
@@ -77,7 +77,7 @@ def list_datasets(
 
 
 # =========================================================
-# ONE DATASET, WITH ISSUE + QUARANTINE BREAKDOWN
+# ONE DATASET, WITH ITS ISSUE BREAKDOWN
 # =========================================================
 
 @router.get("/{dataset_id}")
@@ -113,13 +113,6 @@ def get_dataset_detail(
         .all()
     )
 
-    quarantine_records: List[QuarantineRecord] = (
-        db.query(QuarantineRecord)
-        .filter(QuarantineRecord.dataset_id == dataset.id)
-        .order_by(QuarantineRecord.row_index)
-        .all()
-    )
-
     issue_counts: Dict[str, int] = {}
 
     for issue in issues:
@@ -127,20 +120,9 @@ def get_dataset_detail(
             issue_counts.get(issue.issue_type, 0) + 1
         )
 
-    status_counts: Dict[str, int] = {}
-
-    for record in quarantine_records:
-        status_counts[record.status] = (
-            status_counts.get(record.status, 0) + 1
-        )
-
     return {
         "success": True,
         "dataset": dataset.as_dict(),
         "issue_counts": issue_counts,
-        "quarantine_status_counts": status_counts,
         "issues": [issue.as_dict() for issue in issues],
-        "quarantine_records": [
-            record.as_dict() for record in quarantine_records
-        ],
     }

@@ -7,9 +7,8 @@ alongside the existing CSV files, not instead of them. The CSVs under
 uploads/ and repaired/ stay the source of truth for row-level data
 (that does not change here); this database is what gives the app
 memory across a restart — which datasets were analyzed, what issues
-were found, what happened to each quarantined record, and (once later
-phases build on this) which branch each of those belongs to and how
-quality trends over time.
+were found, which branch each one belongs to, and how quality trends
+over time.
 
 SQLite is a deliberate choice for now: zero infrastructure to run, a
 single file, and a straightforward later swap to Postgres (change
@@ -52,12 +51,6 @@ engine = create_engine(
 
 SessionLocal = sessionmaker(
     autocommit=False,
-    # IMPORTANT: autoflush=True (the default) matters here, not just
-    # style. db_writer._refresh_dataset_status() queries
-    # QuarantineRecord counts in the middle of the same transaction
-    # that just changed a record's status — with autoflush off, that
-    # query sees the pre-change count, and the dataset's status
-    # silently goes stale one action behind reality.
     autoflush=True,
     bind=engine,
 )

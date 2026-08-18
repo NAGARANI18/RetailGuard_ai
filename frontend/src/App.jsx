@@ -14,7 +14,6 @@ import Dashboard from "./components/Dashboard";
 import IssueDetails from "./components/IssueDetails";
 import Downloads from "./components/Downloads";
 import IngestionStatus from "./components/IngestionStatus";
-import AuditLog from "./components/AuditLog";
 import ValidationRules from "./components/ValidationRules";
 import QualityTrends from "./components/QualityTrends";
 import Login from "./components/Login";
@@ -1196,7 +1195,6 @@ function App() {
       {activePage === "issue-details" && <IssueDetails ctx={ctx} />}
       {activePage === "downloads" && <Downloads ctx={ctx} />}
       {activePage === "ingestion" && <IngestionStatus ctx={ctx} />}
-      {activePage === "audit-log" && <AuditLog ctx={ctx} />}
       {activePage === "validation-rules" && <ValidationRules ctx={ctx} />}
       {activePage === "quality-trends" && <QualityTrends ctx={ctx} />}
       {activePage === "users" && isAdmin && <UserManagement ctx={ctx} />}

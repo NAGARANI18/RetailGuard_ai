@@ -2,12 +2,9 @@
 RetailGuard AI
 Database Models (Phase 1 — persistence layer)
 
-Three tables, matching the build plan:
-
-    datasets            one row per uploaded file that has been analyzed
-    quality_issues      one row per detected issue occurrence
-    quarantine_records  one row per quarantined record, tracking its
-                         review outcome over time
+    datasets        one row per uploaded file, tracked from upload
+                     through detection to cleaning
+    quality_issues   one row per detected issue occurrence
 
 branch_id columns are included now (nullable) even though Phase 3
 (the branch/store model) hasn't landed yet — every dataset uploaded
@@ -69,9 +66,8 @@ class Dataset(Base):
 
     uploaded_at = Column(DateTime, default=utcnow, nullable=False)
 
-    # Nullable for the same reason AuditLogEntry.actor is — every
-    # upload before Phase 8 (authentication) existed has no logged-in
-    # user to attribute it to.
+    # Nullable — an upload from before Phase 8 (authentication)
+    # shipped has no logged-in user to attribute it to.
     uploaded_by = Column(String, nullable=True)
 
     source_row_count = Column(Integer, default=0)
@@ -80,17 +76,14 @@ class Dataset(Base):
 
     quality_score = Column(Float, nullable=True)
 
-    # "analyzed" -> "quarantined" -> "reviewing" -> "resolved"
+    # "uploaded" -> "analyzed" (detected) -> "resolved" (cleaned).
+    # Older statuses ("quarantined", "reviewing") belonged to the
+    # manual quarantine-review workflow, fully replaced by the
+    # automatic cleaner — see app/services/auto_cleaner.py.
     status = Column(String, default="analyzed", nullable=False)
 
     quality_issues = relationship(
         "QualityIssue",
-        back_populates="dataset",
-        cascade="all, delete-orphan",
-    )
-
-    quarantine_records = relationship(
-        "QuarantineRecord",
         back_populates="dataset",
         cascade="all, delete-orphan",
     )
@@ -160,76 +153,6 @@ class QualityIssue(Base):
             "column_name": self.column_name,
             "row_index": self.row_index,
             "detail_json": self.detail_json,
-        }
-
-
-# =========================================================
-# QUARANTINE RECORDS
-# =========================================================
-
-class QuarantineRecord(Base):
-    """
-    One row per quarantined record. Unlike the quarantine CSV (which
-    only ever reflects the *current* state of a row), this table is
-    append/update-friendly and durable — it is what Phase 2's audit
-    trail and Phase 9's trend reporting will read from, instead of
-    re-parsing CSVs on every request.
-    """
-
-    __tablename__ = "quarantine_records"
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-
-    dataset_id = Column(
-        Integer,
-        ForeignKey("datasets.id"),
-        nullable=False,
-        index=True,
-    )
-
-    # Position within the quarantine CSV at the moment this row was
-    # written — NOT stable across accepts (rows shift when others are
-    # removed). original_row_index (the position in the *original*
-    # uploaded file) is the stable identifier.
-    row_index = Column(Integer, nullable=False)
-
-    original_row_index = Column(Integer, nullable=True)
-
-    status = Column(
-        String,
-        default="pending",
-        nullable=False,
-        index=True,
-    )  # pending | accepted | rejected | corrected
-
-    reviewed_by = Column(String, nullable=True)
-
-    reviewed_at = Column(DateTime, nullable=True)
-
-    reason = Column(Text, nullable=True)
-
-    created_at = Column(DateTime, default=utcnow, nullable=False)
-
-    dataset = relationship(
-        "Dataset",
-        back_populates="quarantine_records",
-    )
-
-    def as_dict(self):
-        return {
-            "id": self.id,
-            "dataset_id": self.dataset_id,
-            "row_index": self.row_index,
-            "original_row_index": self.original_row_index,
-            "status": self.status,
-            "reviewed_by": self.reviewed_by,
-            "reviewed_at": self.reviewed_at.isoformat()
-            if self.reviewed_at
-            else None,
-            "reason": self.reason,
-            "created_at": self.created_at.isoformat()
-            if self.created_at
-            else None,
         }
 
 
@@ -308,83 +231,6 @@ class IngestionJob(Base):
             if self.completed_at
             else None,
             "error": self.error,
-        }
-
-
-# =========================================================
-# AUDIT LOG (Phase 2 — wire up the audit trail)
-# =========================================================
-
-class AuditLogEntry(Base):
-    """
-    One row per review decision, ever — append-only, never updated or
-    overwritten. This is different from QuarantineRecord (which only
-    holds a row's *current* status): if a record gets rejected and
-    later corrected, QuarantineRecord shows just the latest state,
-    but this table still has both events, in order, with who/when/why
-    and the actual before/after values.
-    """
-
-    __tablename__ = "audit_log"
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-
-    dataset_id = Column(
-        Integer,
-        ForeignKey("datasets.id"),
-        nullable=False,
-        index=True,
-    )
-
-    quarantine_record_id = Column(
-        Integer,
-        ForeignKey("quarantine_records.id"),
-        nullable=True,
-        index=True,
-    )
-
-    original_row_index = Column(Integer, nullable=True)
-
-    action = Column(
-        String,
-        nullable=False,
-        index=True,
-    )  # accepted | rejected | corrected
-
-    # Nullable because every entry recorded before Phase 8
-    # (authentication) shipped has no logged-in user to attribute it
-    # to — "anonymous" for those rows is itself useful information,
-    # not a placeholder to hide. From Phase 8 on, this is the acting
-    # user's email.
-    actor = Column(String, nullable=True)
-
-    reason = Column(Text, nullable=True)
-
-    before_json = Column(Text, nullable=True)
-
-    after_json = Column(Text, nullable=True)
-
-    created_at = Column(
-        DateTime,
-        default=utcnow,
-        nullable=False,
-        index=True,
-    )
-
-    def as_dict(self):
-        return {
-            "id": self.id,
-            "dataset_id": self.dataset_id,
-            "quarantine_record_id": self.quarantine_record_id,
-            "original_row_index": self.original_row_index,
-            "action": self.action,
-            "actor": self.actor or "anonymous",
-            "reason": self.reason,
-            "before_json": self.before_json,
-            "after_json": self.after_json,
-            "created_at": self.created_at.isoformat()
-            if self.created_at
-            else None,
         }
 
 

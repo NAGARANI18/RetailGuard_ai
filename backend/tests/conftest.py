@@ -28,12 +28,14 @@ def test_env(tmp_path, monkeypatch):
     uploads = tmp_path / "uploads"
     repaired = tmp_path / "repaired"
     clean = repaired / "clean"
+    errors = repaired / "errors"
     data = tmp_path / "data"
     incoming = tmp_path / "incoming"
 
     for directory in (
         uploads,
         clean,
+        errors,
         data,
         incoming,
     ):
@@ -49,10 +51,12 @@ def test_env(tmp_path, monkeypatch):
 
     monkeypatch.setattr(review_mod, "REPAIR_DIR", repaired)
     monkeypatch.setattr(review_mod, "CLEAN_DIR", clean)
+    monkeypatch.setattr(review_mod, "ERROR_DIR", errors)
 
     monkeypatch.setattr(analysis_mod, "UPLOAD_DIR", uploads)
     monkeypatch.setattr(analysis_mod, "REPAIR_DIR", repaired)
     monkeypatch.setattr(analysis_mod, "CLEAN_DIR", clean)
+    monkeypatch.setattr(analysis_mod, "ERROR_DIR", errors)
 
     monkeypatch.setattr(scheduler_mod, "INCOMING_DIR", incoming)
 

@@ -2,13 +2,18 @@
 RetailGuard AI
 Database write-through (Phase 1 — persistence layer)
 
-Bridges the existing CSV-based analyze / quarantine / review flow into
-the SQL tables from app.models, without changing any of the CSV
-behavior those flows already rely on. Every function here is additive:
-if it raises, the caller is expected to log and continue rather than
-fail the CSV operation that already succeeded — the CSVs remain the
-system of record for row data; the database is the system of record
-for review history and metadata.
+Bridges the upload/analyze flow into the SQL tables from app.models,
+without changing any of the CSV behavior those flows already rely on.
+Every function here is additive: if it raises, the caller is expected
+to log and continue rather than fail the CSV operation that already
+succeeded — the CSVs remain the system of record for row data; the
+database is the system of record for history and metadata.
+
+The old manual quarantine-review write path (record_quarantine_created,
+record_review_action) lived here too, until the auto-cleaner replaced
+manual review entirely — see app/services/auto_cleaner.py. Removed
+along with QuarantineRecord and AuditLogEntry once nothing wrote to
+them anymore.
 """
 
 import json
@@ -17,12 +22,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from app.models import (
-    AuditLogEntry,
-    Dataset,
-    QualityIssue,
-    QuarantineRecord,
-)
+from app.models import Dataset, QualityIssue
 
 
 def utcnow():
@@ -142,153 +142,3 @@ def record_dataset_analysis(
     db.refresh(dataset)
 
     return dataset
-
-
-# =========================================================
-# QUARANTINE CREATION
-# =========================================================
-
-def record_quarantine_created(
-    db: Session,
-    dataset_id: str,
-    affected_row_indices: List[int],
-) -> None:
-    """
-    Called right after create_quarantine() splits the original file.
-    Writes one pending QuarantineRecord per affected row, matching the
-    exact ordering quarantine_service.create_quarantine() uses when it
-    builds the quarantine CSV (sorted original indices, reset to a
-    fresh 0..N-1 position) — so row_index here lines up with row
-    position in the quarantine CSV at creation time.
-    """
-
-    dataset = get_dataset(db, dataset_id)
-
-    if dataset is None:
-        return
-
-    db.query(QuarantineRecord).filter(
-        QuarantineRecord.dataset_id == dataset.id
-    ).delete()
-
-    ordered_indices = sorted(
-        {int(index) for index in (affected_row_indices or [])}
-    )
-
-    for position, original_index in enumerate(ordered_indices):
-
-        db.add(
-            QuarantineRecord(
-                dataset_id=dataset.id,
-                row_index=position,
-                original_row_index=original_index,
-                status="pending",
-            )
-        )
-
-    dataset.status = (
-        "quarantined" if ordered_indices else "resolved"
-    )
-
-    db.commit()
-
-
-# =========================================================
-# REVIEW ACTIONS
-# =========================================================
-
-def record_review_action(
-    db: Session,
-    dataset_id: str,
-    original_row_index: Optional[int],
-    action: str,
-    reason: str = "",
-    reviewed_by: Optional[str] = None,
-    before_values: Optional[Dict[str, Any]] = None,
-    after_values: Optional[Dict[str, Any]] = None,
-) -> None:
-    """
-    Called from the accept / reject / edit / accept-all handlers.
-    Looked up by original_row_index (stable across the whole review
-    session) rather than the CSV's current row_index, which shifts
-    every time a different row is removed ahead of it.
-
-    Writes to two places: QuarantineRecord (this row's *current*
-    state — overwritten on every call, one row per record) and
-    AuditLogEntry (Phase 2 — an append-only history of every
-    decision ever made, including the actual before/after values,
-    which QuarantineRecord alone can't show once a record has been
-    reviewed more than once).
-    """
-
-    if original_row_index is None:
-        return
-
-    dataset = get_dataset(db, dataset_id)
-
-    if dataset is None:
-        return
-
-    record = (
-        db.query(QuarantineRecord)
-        .filter(
-            QuarantineRecord.dataset_id == dataset.id,
-            QuarantineRecord.original_row_index
-            == int(original_row_index),
-        )
-        .first()
-    )
-
-    if record is None:
-        return
-
-    record.status = action
-    record.reason = reason
-    record.reviewed_by = reviewed_by
-    record.reviewed_at = utcnow()
-
-    db.add(
-        AuditLogEntry(
-            dataset_id=dataset.id,
-            quarantine_record_id=record.id,
-            original_row_index=int(original_row_index),
-            action=action,
-            actor=reviewed_by,
-            reason=reason,
-            before_json=json.dumps(
-                before_values, default=str
-            )
-            if before_values is not None
-            else None,
-            after_json=json.dumps(
-                after_values, default=str
-            )
-            if after_values is not None
-            else None,
-        )
-    )
-
-    _refresh_dataset_status(db, dataset)
-
-    db.commit()
-
-
-def _refresh_dataset_status(db: Session, dataset: Dataset) -> None:
-    """
-    A dataset is "resolved" once every quarantine record has left the
-    pending state (accepted, rejected, or corrected), "quarantined"
-    while any are still pending.
-    """
-
-    pending_count = (
-        db.query(QuarantineRecord)
-        .filter(
-            QuarantineRecord.dataset_id == dataset.id,
-            QuarantineRecord.status == "pending",
-        )
-        .count()
-    )
-
-    dataset.status = (
-        "quarantined" if pending_count > 0 else "resolved"
-    )
