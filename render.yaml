@@ -4,9 +4,17 @@
 # One long-running Python web service, single worker (the automated
 # ingestion scheduler runs as a background thread inside this same
 # process — more than one worker would mean more than one scheduler
-# competing over the same files), plus one persistent disk mounted at
-# /var/data so the SQLite database and every uploaded/clean/error CSV
-# survive a restart or redeploy — Render's regular filesystem does not.
+# competing over the same files).
+#
+# Free-tier note: this uses Render's free web service, with NO
+# persistent disk — a paid plan is required to attach one. That means
+# the SQLite database and every uploaded/clean/error CSV live on
+# Render's regular filesystem and are wiped on every restart, redeploy,
+# or scale-to-zero sleep cycle. Fine for a demo; not fine for anything
+# you need to survive between sessions. To get real persistence, add a
+# `disk:` block back (mountPath e.g. /var/data) and set
+# RETAILGUARD_DATA_ROOT to that path — this requires a paid plan and a
+# card on file in the Render dashboard.
 #
 # Deploy: connect this repo in the Render dashboard as a Blueprint
 # (New -> Blueprint), or `render blueprint launch` with the Render
@@ -19,21 +27,15 @@ services:
   - type: web
     name: retailguard-backend
     runtime: python
-    plan: starter
+    plan: free
     region: oregon
     rootDir: backend
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
-    disk:
-      name: retailguard-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.9
-      - key: RETAILGUARD_DATA_ROOT
-        value: /var/data
       - key: RETAILGUARD_SECRET_KEY
         sync: false
       - key: RETAILGUARD_FRONTEND_ORIGINS

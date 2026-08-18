@@ -12,8 +12,8 @@ can be done on your behalf without your credentials.
    there).
 2. Render dashboard → **New → Blueprint** → connect this repo. It
    reads `render.yaml` at the repo root automatically and creates the
-   `retailguard-backend` web service with a 1GB persistent disk
-   mounted at `/var/data`.
+   `retailguard-backend` web service on the **free** plan — no card
+   required.
 3. Before the first deploy finishes, set these two env vars on the
    service (Render dashboard → the service → **Environment** — they're
    marked `sync: false` in the blueprint specifically so they're never
@@ -29,10 +29,13 @@ can be done on your behalf without your credentials.
    `https://retailguard-backend.onrender.com` unless that's taken, in
    which case it appends a random suffix. You'll need this for the
    frontend.
-5. Starter plan (~$7/mo) is what the blueprint requests — Render's
-   free tier has no persistent disk, so the SQLite database and every
-   uploaded/clean/error CSV would be wiped on every restart or
-   redeploy otherwise.
+5. **No persistence on this plan.** The free tier has no persistent
+   disk, so the SQLite database and every uploaded/clean/error CSV
+   live on Render's regular filesystem and are wiped on every restart,
+   redeploy, or scale-to-zero sleep. Fine for a demo; re-seed accounts
+   and re-upload sample data after any restart. To keep data between
+   sessions, add a paid plan + `disk:` block back to `render.yaml` and
+   set `RETAILGUARD_DATA_ROOT` to the mount path.
 
 ## 2. Frontend — Vercel
 
@@ -61,7 +64,8 @@ handed to you directly in chat, not committed anywhere in this repo.
 - Don't commit `RETAILGUARD_SECRET_KEY` or real passwords anywhere in
   this repo — both Render and Vercel's dashboards are the only places
   they should live.
-- Don't lower the Render disk plan or skip the persistent disk — the
-  app has no other durable storage; without it every restart silently
-  erases all data (this already happened once during development,
-  which is how this limitation was found).
+- Don't expect data to survive a restart on the free plan — the app
+  has no other durable storage, so every restart silently erases the
+  database and all CSVs (this already happened once during
+  development, which is how this limitation was found). Re-seed
+  accounts and re-upload demo data after any redeploy or sleep cycle.

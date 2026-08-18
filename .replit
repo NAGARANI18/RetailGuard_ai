@@ -1,0 +1,27 @@
+# RetailGuard AI — Replit config (backend only)
+#
+# Chosen over Render's Blueprint because Render now requires a card on
+# file for identity verification even on its free plan; Replit's free
+# tier needs none. Same caveat as the dropped Render disk applies here
+# too: Replit's filesystem is NOT guaranteed persistent across a
+# redeploy — treat retailguard.db and every uploaded/clean CSV as
+# demo-only, disposable data. Set RETAILGUARD_SECRET_KEY and
+# RETAILGUARD_FRONTEND_ORIGINS as Replit "Secrets" (the padlock icon in
+# the sidebar), never commit real values here.
+
+entrypoint = "backend/app/main.py"
+modules = ["python-3.11"]
+
+[nix]
+channel = "stable-23_11"
+
+[[ports]]
+localPort = 8080
+externalPort = 80
+
+[deployment]
+deploymentTarget = "cloudrun"
+run = ["sh", "-c", "cd backend && pip install -r requirements.txt && uvicorn app.main:app --host 0.0.0.0 --port $PORT"]
+
+[env]
+PYTHONUNBUFFERED = "1"
