@@ -12,7 +12,7 @@ const ROLE_LABELS = {
 
 const ROLE_DESCRIPTIONS = {
   admin: "Manages users, branches, and validation rules; analyzes and cleans every branch's uploads.",
-  reviewer: "A branch account — uploads files and sees analysis once an admin has cleaned it; scoped to their assigned branches, or every branch if none are assigned.",
+  reviewer: "A branch account — uploads files and sees analysis once an admin has cleaned it; scoped to their one assigned branch, or every branch if none is assigned.",
 };
 
 function UserManagement({ ctx }) {
@@ -177,13 +177,10 @@ function UserManagement({ ctx }) {
   };
 
   const toggleBranch = async (user, branchId) => {
-    const currentIds = new Set(user.branch_ids || []);
-
-    if (currentIds.has(branchId)) {
-      currentIds.delete(branchId);
-    } else {
-      currentIds.add(branchId);
-    }
+    // One branch per account — picking a branch replaces whatever was
+    // assigned before; branchId === null is the explicit "every
+    // branch, none assigned" option in the radio group.
+    const nextIds = branchId === null ? [] : [branchId];
 
     setSavingUserId(user.id);
     setError("");
@@ -195,7 +192,7 @@ function UserManagement({ ctx }) {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            branch_ids: Array.from(currentIds),
+            branch_ids: nextIds,
           }),
         }
       );
@@ -225,8 +222,8 @@ function UserManagement({ ctx }) {
         <div className="step-title">USER MANAGEMENT</div>
         <div className="step-subtitle">
           Every account is either Admin or Branch. A Branch account
-          with no branches assigned can see every branch — assigning
-          branches only ever narrows what they see.
+          gets at most one branch — with none assigned it can see
+          every branch; assigning one narrows it to just that store.
         </div>
       </div>
 
@@ -371,9 +368,10 @@ function UserManagement({ ctx }) {
                     <span className="rule-row-scope">
                       {user.is_active ? "Active" : "Deactivated"}
                       {user.branch_ids?.length > 0
-                        ? ` · ${user.branch_ids.length} branch${
-                            user.branch_ids.length === 1 ? "" : "es"
-                          } assigned`
+                        ? ` · ${
+                            branches.find((b) => b.id === user.branch_ids[0])
+                              ?.name || "1 branch"
+                          } only`
                         : " · every branch"}
                     </span>
 
@@ -384,24 +382,71 @@ function UserManagement({ ctx }) {
                             No branches exist yet.
                           </span>
                         ) : (
-                          branches.map((branch) => (
-                            <label
-                              key={branch.id}
-                              className="user-branch-checkbox"
-                            >
+                          <>
+                            {/* One branch per account — this radio
+                                group's "none" option is what an empty
+                                branch_ids list means, so unassigning
+                                is a real, explicit choice here rather
+                                than an un-clickable checkbox. */}
+                            <label className="user-branch-checkbox">
                               <input
-                                type="checkbox"
-                                checked={(user.branch_ids || []).includes(
-                                  branch.id
-                                )}
+                                type="radio"
+                                name={`branch-picker-${user.id}`}
+                                checked={!(user.branch_ids?.length > 0)}
                                 disabled={isSaving}
-                                onChange={() =>
-                                  toggleBranch(user, branch.id)
-                                }
+                                onChange={() => toggleBranch(user, null)}
                               />
-                              {branch.name}
+                              Every branch (none assigned)
                             </label>
-                          ))
+
+                            {branches.map((branch) => {
+                              const checked = (
+                                user.branch_ids || []
+                              ).includes(branch.id);
+
+                              // A branch already owned by someone else
+                              // can't be picked here too — it has to
+                              // be freed up on their row first.
+                              const ownedByOther = (
+                                branch.assigned_users || []
+                              ).find((email) => email !== user.email);
+
+                              return (
+                                <label
+                                  key={branch.id}
+                                  className={`user-branch-checkbox${
+                                    ownedByOther
+                                      ? " user-branch-checkbox-locked"
+                                      : ""
+                                  }`}
+                                  title={
+                                    ownedByOther
+                                      ? `Already assigned to ${ownedByOther}`
+                                      : undefined
+                                  }
+                                >
+                                  <input
+                                    type="radio"
+                                    name={`branch-picker-${user.id}`}
+                                    checked={checked}
+                                    disabled={
+                                      isSaving || (ownedByOther && !checked)
+                                    }
+                                    onChange={() =>
+                                      toggleBranch(user, branch.id)
+                                    }
+                                  />
+                                  {branch.name}
+                                  {ownedByOther && (
+                                    <span className="user-branch-owner">
+                                      {" "}
+                                      ({ownedByOther})
+                                    </span>
+                                  )}
+                                </label>
+                              );
+                            })}
+                          </>
                         )}
                       </div>
                     )}

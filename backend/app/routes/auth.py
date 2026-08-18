@@ -379,6 +379,15 @@ def update_branch_assignments(
             detail="branch_ids must be a JSON array of integers.",
         )
 
+    # One branch per account, period — a branch account represents a
+    # single store, so splitting its attention across more than one
+    # branch isn't a real use case here.
+    if len(requested_ids) > 1:
+        raise HTTPException(
+            status_code=422,
+            detail="A branch account can only be assigned to one branch.",
+        )
+
     valid_ids = {
         b.id
         for b in db.query(Branch)
@@ -392,6 +401,33 @@ def update_branch_assignments(
         raise HTTPException(
             status_code=422,
             detail=f"Unknown branch id(s): {sorted(unknown)}.",
+        )
+
+    # A branch already handed to one branch account can't also be
+    # handed to another — each branch has exactly one owner at a
+    # time. Reassign it away from the current owner first.
+    conflicts = (
+        db.query(Branch.name, User.email)
+        .join(
+            UserBranchAssignment,
+            UserBranchAssignment.branch_id == Branch.id,
+        )
+        .join(User, User.id == UserBranchAssignment.user_id)
+        .filter(
+            UserBranchAssignment.branch_id.in_(requested_ids),
+            UserBranchAssignment.user_id != user.id,
+        )
+        .all()
+    )
+
+    if conflicts:
+        detail = ", ".join(
+            f"{name} (already assigned to {email})"
+            for name, email in conflicts
+        )
+        raise HTTPException(
+            status_code=409,
+            detail=f"Already assigned elsewhere: {detail}.",
         )
 
     db.query(UserBranchAssignment).filter(
