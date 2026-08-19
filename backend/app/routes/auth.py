@@ -4,11 +4,15 @@ Auth API (Phase 8 — authentication & roles)
 
 Bootstrapping: the very first account ever registered becomes admin
 automatically — there is no other admin yet to grant that role, so
-this is the one and only self-service path to admin. Every account
-created after that defaults to "reviewer" (a branch account) and can
-only be promoted to admin by an existing admin, via POST /auth/users
-and PATCH /auth/users/{id}/role. Only two roles exist: "admin" and
-"reviewer" — see VALID_ROLES in app.services.security.
+this is the one and only self-service path into the system.
+POST /auth/register then closes for good — every account after that,
+admin or branch, is created directly by an existing admin via
+POST /auth/users (role chosen at creation time) or promoted/demoted
+via PATCH /auth/users/{id}/role. There is no self-service signup for
+branch accounts at all; GET /auth/setup-status lets the login screen
+know whether that one-time bootstrap step is still available. Only
+two roles exist: "admin" and "reviewer" — see VALID_ROLES in
+app.services.security.
 """
 
 from typing import Any, Dict, List
@@ -61,7 +65,39 @@ def _validate_password(password: str) -> str:
 
 
 # =========================================================
-# REGISTER (self-service — first account only becomes admin)
+# SETUP STATUS (public — lets the login screen know whether the
+# one-time bootstrap registration below is still available, without
+# requiring a token to ask)
+# =========================================================
+
+def _no_real_users_yet(db: Session) -> bool:
+    # The hidden scheduler account (SYSTEM_USER_EMAIL) exists from the
+    # very first automated ingestion scan, often before any real
+    # person has ever registered — it must not count as a real user,
+    # or bootstrap registration would look permanently closed.
+    return (
+        db.query(User)
+        .filter(User.email != SYSTEM_USER_EMAIL)
+        .count()
+        == 0
+    )
+
+
+@router.get("/setup-status")
+def setup_status(db: Session = Depends(get_db)) -> Dict[str, Any]:
+    return {
+        "success": True,
+        "needs_setup": _no_real_users_yet(db),
+    }
+
+
+# =========================================================
+# REGISTER (bootstrap only — creates the very first admin account.
+# Once that account exists, self-service registration is closed for
+# good; every account after it — branch or admin — is created by an
+# existing admin from User Management, never self-registered. This
+# is what actually enforces "no branch signup," not just hiding the
+# option in the UI.)
 # =========================================================
 
 @router.post("/register")
@@ -69,6 +105,16 @@ def register(
     body: Dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
+
+    if not _no_real_users_yet(db):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Registration is closed — an admin account already "
+                "exists. Ask an admin to create your account from "
+                "User Management."
+            ),
+        )
 
     email = _validate_email(body.get("email"))
     password = _validate_password(body.get("password"))
@@ -81,22 +127,10 @@ def register(
             detail=f"An account for '{email}' already exists.",
         )
 
-    # The hidden scheduler account (SYSTEM_USER_EMAIL) exists from
-    # the very first automated ingestion scan, often before any real
-    # person has ever registered — it must not count toward "first
-    # user", or the actual first human to sign up would never become
-    # admin.
-    is_first_user = (
-        db.query(User)
-        .filter(User.email != SYSTEM_USER_EMAIL)
-        .count()
-        == 0
-    )
-
     user = User(
         email=email,
         hashed_password=hash_password(password),
-        role="admin" if is_first_user else "reviewer",
+        role="admin",
     )
 
     db.add(user)

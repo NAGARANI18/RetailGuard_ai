@@ -49,6 +49,7 @@ function UserManagement({ ctx }) {
 
   const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [newRole, setNewRole] = useState("reviewer");
   const [creating, setCreating] = useState(false);
 
   const [expandedUserId, setExpandedUserId] = useState(null);
@@ -96,11 +97,7 @@ function UserManagement({ ctx }) {
         body: JSON.stringify({
           email: newEmail.trim(),
           password: newPassword,
-          // New accounts are always branch (reviewer) accounts — an
-          // admin who needs another admin or a read-only viewer
-          // promotes an existing account with the role selector
-          // below instead of choosing that at creation time.
-          role: "reviewer",
+          role: newRole,
         }),
       });
 
@@ -112,6 +109,7 @@ function UserManagement({ ctx }) {
 
       setNewEmail("");
       setNewPassword("");
+      setNewRole("reviewer");
       await loadUsers();
     } catch (err) {
       setError(err.message || "Unable to create the user.");
@@ -303,7 +301,7 @@ function UserManagement({ ctx }) {
 
       <div className="panel rule-form-panel">
         <h3 style={{ margin: 0, padding: "16px 17px", borderBottom: "1px solid var(--rg-border)", fontSize: "14px" }}>
-          Add a branch user
+          Add a user
         </h3>
 
         <form className="rule-form-grid" onSubmit={createUser}>
@@ -327,19 +325,36 @@ function UserManagement({ ctx }) {
             />
           </div>
 
+          <div className="rule-field">
+            <label>Role</label>
+            <select
+              value={newRole}
+              onChange={(event) => setNewRole(event.target.value)}
+            >
+              {ROLES.map((role) => (
+                <option key={role} value={role}>
+                  {ROLE_LABELS[role]}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="rule-form-actions" style={{ gridColumn: "1 / -1" }}>
             <p className="rule-form-note">
-              New accounts are created as Branch accounts — assign
-              them a branch below once added. To make someone an
-              Admin, promote an existing account with the role
-              selector in the list below.
+              {newRole === "admin"
+                ? "A new Admin has access to every branch, no assignment needed — the system supports as many admins as you need."
+                : "A new Branch account has no access until you assign it a branch below."}
             </p>
             <button
               type="submit"
               className="primary-green-button"
               disabled={creating}
             >
-              {creating ? "Adding..." : "Add Branch User"}
+              {creating
+                ? "Adding..."
+                : newRole === "admin"
+                ? "Add Admin"
+                : "Add Branch User"}
             </button>
           </div>
         </form>

@@ -5,12 +5,14 @@ Tests for Phase 8's authentication & roles layer.
 import httpx
 
 
-async def test_first_registered_user_becomes_admin(client, app):
+async def test_registration_closes_once_an_admin_exists(client, app):
     """
     conftest.py's `client` fixture already created one admin (to
-    authenticate every other test), so this test builds its own
-    unauthenticated client against an otherwise-empty user table to
-    prove the *actual* bootstrap rule works from zero users.
+    authenticate every other test). Self-service registration must be
+    closed for good the moment a real admin exists — there is no
+    "second account defaults to reviewer" path anymore. Every account
+    after the bootstrap admin, branch or admin, is created by an
+    existing admin via POST /auth/users.
     """
     transport = httpx.ASGITransport(app=app)
 
@@ -18,9 +20,6 @@ async def test_first_registered_user_becomes_admin(client, app):
         transport=transport, base_url="http://test"
     ) as anon_client:
 
-        # Register a second account through the normal endpoint —
-        # since one admin (from the fixture) already exists, this one
-        # must default to reviewer (a branch account), not admin.
         response = await anon_client.post(
             "/auth/register",
             json={
@@ -29,11 +28,48 @@ async def test_first_registered_user_becomes_admin(client, app):
             },
         )
 
-    assert response.status_code == 200
-    assert response.json()["user"]["role"] == "reviewer", (
-        "only the very first account ever created should become "
-        "admin automatically"
+    assert response.status_code == 403
+
+    users_response = await client.get("/auth/users")
+    emails = {u["email"] for u in users_response.json()["users"]}
+    assert "second-user@example.com" not in emails, (
+        "a rejected registration must not leave an account behind"
     )
+
+
+async def test_setup_status_reflects_whether_an_admin_exists(client, app):
+    transport = httpx.ASGITransport(app=app)
+
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://test"
+    ) as anon_client:
+
+        response = await anon_client.get("/auth/setup-status")
+
+    assert response.status_code == 200
+    assert response.json()["needs_setup"] is False, (
+        "the fixture's admin already exists, so the one-time "
+        "bootstrap step must report itself as no longer available"
+    )
+
+
+async def test_admin_can_create_another_admin_directly(client):
+    """
+    Multiple admins: an existing admin creates a new account with
+    role "admin" directly, in one step — no create-as-branch-then-
+    promote dance required.
+    """
+    response = await client.post(
+        "/auth/users",
+        json={
+            "email": "second-admin@example.com",
+            "password": "correct-horse-battery",
+            "role": "admin",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["user"]["role"] == "admin"
 
 
 async def test_bootstrap_ignores_hidden_system_account(app, test_env):
@@ -77,19 +113,23 @@ async def test_bootstrap_ignores_hidden_system_account(app, test_env):
 
 
 async def test_login_wrong_password_is_rejected(client, app):
+    # Registration is closed once the fixture's admin exists, so this
+    # account is created the same way every real branch/admin account
+    # is now: by an existing admin, via POST /auth/users.
+    create_response = await client.post(
+        "/auth/users",
+        json={
+            "email": "wrongpw@example.com",
+            "password": "the-real-password",
+        },
+    )
+    assert create_response.status_code == 200
+
     transport = httpx.ASGITransport(app=app)
 
     async with httpx.AsyncClient(
         transport=transport, base_url="http://test"
     ) as anon_client:
-
-        await anon_client.post(
-            "/auth/register",
-            json={
-                "email": "wrongpw@example.com",
-                "password": "the-real-password",
-            },
-        )
 
         response = await anon_client.post(
             "/auth/login",

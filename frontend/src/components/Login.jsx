@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { setSession } from "../utils/authClient";
 
@@ -34,14 +34,41 @@ function Login({ onAuthenticated }) {
   const [portal, setPortal] = useState("admin");
 
   // Branch accounts are provisioned by an admin (User Management),
-  // never self-registered — only the Admin portal ever offers this.
+  // never self-registered — only the Admin portal ever offers this,
+  // and only for the one-time bootstrap step before any admin exists
+  // yet (the backend closes POST /auth/register for good after that
+  // — see needsSetup below, sourced from GET /auth/setup-status).
   const [mode, setMode] = useState("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
-  const isRegister = portal === "admin" && mode === "register";
+  // Defaults to false (register hidden) so a slow/failed status check
+  // never accidentally reveals a bootstrap step that's actually
+  // already closed.
+  const [needsSetup, setNeedsSetup] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    fetch(`${API_BASE_URL}/auth/setup-status`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (!cancelled && data) {
+          setNeedsSetup(Boolean(data.needs_setup));
+        }
+      })
+      .catch(() => {
+        // Stay hidden on failure — see the default above.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const isRegister = portal === "admin" && mode === "register" && needsSetup;
   const copy = PORTAL_COPY[portal];
 
   const switchPortal = (nextPortal) => {
@@ -190,7 +217,7 @@ function Login({ onAuthenticated }) {
           </button>
         </form>
 
-        {portal === "admin" && (
+        {portal === "admin" && needsSetup && (
           <button
             type="button"
             className="auth-switch-mode"
