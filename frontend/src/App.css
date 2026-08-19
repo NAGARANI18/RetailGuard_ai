@@ -318,6 +318,19 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .next-panel-top p { flex: 1 1 320px; margin: 0 17px 12px 0; }
 .next-panel-top .review-quarantine-button { margin: 0 17px 12px 0; flex-shrink: 0; }
 
+/* Dashboard "Unresolved Issues" — the compact, always-visible
+   replacement for the old standalone Error Report page: just enough
+   to say what's left and let an admin grab exactly those rows,
+   without a whole second download card competing with the clean
+   dataset for attention. */
+.unresolved-panel { border-color: #f1dda9; }
+.unresolved-body { padding: 4px 17px 14px; display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.unresolved-row { display: flex; flex-direction: column; gap: 3px; font-size: 11px; }
+.unresolved-row span { color: var(--rg-text-muted); }
+.unresolved-row strong { color: var(--rg-text); font-size: 12px; }
+.unresolved-panel .review-quarantine-button { margin: 0 17px 17px; background: var(--rg-warning); }
+.unresolved-panel .review-quarantine-button:hover { background: #b87700; }
+
 /* =========================================================
    REVIEW / ISSUE DETAILS
 ========================================================= */

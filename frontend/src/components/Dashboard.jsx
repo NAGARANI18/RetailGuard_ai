@@ -29,7 +29,9 @@ function Dashboard({ ctx }) {
     affectedRows,
     totalIssues,
     issueDistribution,
-    columnQuality
+    columnQuality,
+    errorRowCount,
+    downloadCSV
   } = ctx;
 
 
@@ -101,9 +103,13 @@ function Dashboard({ ctx }) {
 
             <p>
               {isCleaned
-                ? `Every issue was resolved — ${affectedRows.toLocaleString()} row${
-                    affectedRows === 1 ? "" : "s"
-                  } fixed. See exactly what changed, or grab the cleaned data.`
+                ? errorRowCount > 0
+                  ? `${affectedRows.toLocaleString()} row${
+                      affectedRows === 1 ? "" : "s"
+                    } were auto-cleaned — ${errorRowCount.toLocaleString()} couldn't be fixed automatically and need a manual look (see Unresolved Issues below). See exactly what changed, or grab the cleaned data.`
+                  : `Every issue was resolved — ${affectedRows.toLocaleString()} row${
+                      affectedRows === 1 ? "" : "s"
+                    } fixed. See exactly what changed, or grab the cleaned data.`
                 : `${affectedRows.toLocaleString()} row${
                     affectedRows === 1 ? "" : "s"
                   } need cleaning before this dataset is visible to its branch. Configure how, then Apply.`}
@@ -129,6 +135,43 @@ function Dashboard({ ctx }) {
             )}
 
           </div>
+
+
+          {isCleaned && errorRowCount > 0 && (
+            <div className="panel unresolved-panel" style={{ marginBottom: "14px" }}>
+
+              <PanelTitle
+                title="Unresolved Issues"
+              />
+
+              <div className="unresolved-body">
+
+                <div className="unresolved-row">
+                  <span>Records affected</span>
+                  <strong>{errorRowCount.toLocaleString()}</strong>
+                </div>
+
+                <div className="unresolved-row">
+                  <span>Reason</span>
+                  <strong>Could not be automatically cleaned</strong>
+                </div>
+
+                <div className="unresolved-row">
+                  <span>Action</span>
+                  <strong>Manual review</strong>
+                </div>
+
+              </div>
+
+              <button
+                className="review-quarantine-button"
+                onClick={() => downloadCSV("errors")}
+              >
+                Download Unresolved Records
+              </button>
+
+            </div>
+          )}
 
 
           {!isCleaned && (
