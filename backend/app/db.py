@@ -16,6 +16,8 @@ DATABASE_URL, nothing else) once/if this needs to run somewhere with
 concurrent multi-process access.
 """
 
+import os
+
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
@@ -24,11 +26,35 @@ from app.paths import DATA_DIR
 
 # =========================================================
 # DATABASE FILE
+#
+# DATABASE_URL, when set (Render's Blueprint wires this from the
+# retailguard-db Postgres instance in render.yaml — see
+# `fromDatabase` there), points at a real, durable database instead.
+# This matters specifically because Render's free web service has NO
+# persistent disk: every redeploy, and every wake from an idle
+# scale-to-zero sleep, starts from a completely fresh filesystem —
+# a SQLite file living there is wiped right along with it, silently
+# losing every user, dataset, and analysis in between. Local dev has
+# no such problem (the process and its filesystem are the same thing
+# between runs), so it keeps using the zero-infrastructure SQLite
+# file unless DATABASE_URL is explicitly set.
 # =========================================================
 
 DATABASE_PATH = DATA_DIR / "retailguard.db"
 
-DATABASE_URL = f"sqlite:///{DATABASE_PATH}"
+_env_database_url = os.environ.get("DATABASE_URL", "").strip()
+
+# Render (like Heroku before it) still hands out the old "postgres://"
+# scheme; SQLAlchemy 2.x's default driver only recognizes
+# "postgresql://" and raises on the old one.
+if _env_database_url.startswith("postgres://"):
+    _env_database_url = _env_database_url.replace(
+        "postgres://", "postgresql://", 1
+    )
+
+DATABASE_URL = _env_database_url or f"sqlite:///{DATABASE_PATH}"
+
+IS_SQLITE = DATABASE_URL.startswith("sqlite")
 
 
 # =========================================================
@@ -41,31 +67,39 @@ engine = create_engine(
     # request threads needs this relaxed, same as any other FastAPI +
     # SQLite setup. `timeout` is the sqlite3 busy-timeout in seconds —
     # how long a connection waits on a lock before raising, instead of
-    # failing immediately.
-    connect_args={"check_same_thread": False, "timeout": 30},
+    # failing immediately. Postgres handles concurrent access on its
+    # own and takes neither of these arguments.
+    connect_args=(
+        {"check_same_thread": False, "timeout": 30} if IS_SQLITE else {}
+    ),
 )
 
 
-@event.listens_for(engine, "connect")
-def _set_sqlite_pragmas(dbapi_connection, connection_record):
-    """
-    Default SQLite locking is fragile the moment more than one thread
-    touches the file at once — which this app always has, since the
-    scheduler (Phase 6) polls and writes from a background thread
-    while request threads are doing the same. Without this, a request
-    landing mid-write from the scheduler fails outright with
-    "database is locked" instead of just waiting a moment — that
-    surfaced as analysis requests dying right after upload.
+if IS_SQLITE:
 
-    WAL mode lets readers proceed while a writer is mid-transaction
-    (rather than blocking everyone); busy_timeout makes any remaining
-    contention retry for up to 30s instead of erroring immediately.
-    """
+    @event.listens_for(engine, "connect")
+    def _set_sqlite_pragmas(dbapi_connection, connection_record):
+        """
+        Default SQLite locking is fragile the moment more than one
+        thread touches the file at once — which this app always has,
+        since the scheduler (Phase 6) polls and writes from a
+        background thread while request threads are doing the same.
+        Without this, a request landing mid-write from the scheduler
+        fails outright with "database is locked" instead of just
+        waiting a moment — that surfaced as analysis requests dying
+        right after upload. Postgres has real MVCC and needs none of
+        this.
 
-    cursor = dbapi_connection.cursor()
-    cursor.execute("PRAGMA journal_mode=WAL")
-    cursor.execute("PRAGMA busy_timeout=30000")
-    cursor.close()
+        WAL mode lets readers proceed while a writer is mid-transaction
+        (rather than blocking everyone); busy_timeout makes any
+        remaining contention retry for up to 30s instead of erroring
+        immediately.
+        """
+
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA busy_timeout=30000")
+        cursor.close()
 
 SessionLocal = sessionmaker(
     autocommit=False,
