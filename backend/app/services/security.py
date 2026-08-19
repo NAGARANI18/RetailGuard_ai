@@ -178,21 +178,23 @@ def require_roles(*roles: str):
 # BRANCH SCOPING (Phase 8b — admin vs. branch separation)
 # =========================================================
 #
-# Policy, matching what UserManagement.jsx already tells admins when
-# assigning branches: an admin always sees every branch. A reviewer
-# (branch account) with no branch assignments also sees every branch
-# (the permissive default for a small/single-branch deployment nobody
-# has bothered to scope yet) — assigning branches only ever *narrows*
-# what an account can see from that point on, it never widens it
-# beyond "everything".
+# Policy: "every branch" is an admin-only concept. A reviewer (branch
+# account) sees exactly the branch it's been assigned — and nothing
+# at all until an admin assigns one. There is no permissive fallback
+# to "everything" for an unassigned reviewer anymore; that used to be
+# the default for a small deployment nobody had scoped yet, but it
+# also meant a brand-new, not-yet-configured branch account could see
+# every other branch's data, which is exactly the access a branch
+# account should never have.
 
 def get_assigned_branch_ids(
     db: Session, user: User
 ) -> Optional[list]:
     """
-    None means "no restriction — every branch". A list (possibly
-    empty only if every prior assignment was removed) means the
-    caller must filter to exactly those branch ids.
+    None means "no restriction — every branch," and is only ever
+    returned for an admin. A reviewer always gets a real list — empty
+    if nothing's been assigned yet, meaning "no access," not
+    "everything."
     """
 
     if user.role == "admin":
@@ -204,9 +206,7 @@ def get_assigned_branch_ids(
         .all()
     )
 
-    branch_ids = [row[0] for row in assignments]
-
-    return branch_ids if branch_ids else None
+    return [row[0] for row in assignments]
 
 
 def user_can_access_branch(
@@ -215,12 +215,13 @@ def user_can_access_branch(
     """
     branch_id=None (an unassigned dataset/branch) is only ever
     accessible to an admin — a branch account, by definition, only
-    ever sees data that actually belongs to a branch.
+    ever sees data that actually belongs to its one assigned branch.
     """
 
     allowed = get_assigned_branch_ids(db, user)
 
     if allowed is None:
-        return user.role == "admin" or branch_id is not None
+        return True  # admin — get_assigned_branch_ids only returns
+        # None for that role.
 
     return branch_id in allowed

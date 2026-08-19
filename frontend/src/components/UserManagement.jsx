@@ -12,7 +12,7 @@ const ROLE_LABELS = {
 
 const ROLE_DESCRIPTIONS = {
   admin: "Manages users, branches, and validation rules; analyzes and cleans every branch's uploads.",
-  reviewer: "A branch account — uploads files and sees analysis once an admin has cleaned it; scoped to their one assigned branch, or every branch if none is assigned.",
+  reviewer: "A branch account — uploads files and sees analysis once an admin has cleaned it; scoped to their one assigned branch, with no access to anything until one is assigned.",
 };
 
 function UserManagement({ ctx }) {
@@ -221,9 +221,9 @@ function UserManagement({ ctx }) {
       <div className="page-intro">
         <div className="step-title">USER MANAGEMENT</div>
         <div className="step-subtitle">
-          Every account is either Admin or Branch. A Branch account
-          gets at most one branch — with none assigned it can see
-          every branch; assigning one narrows it to just that store.
+          Every account is either Admin or Branch. "Every branch" is
+          an admin-only view — a Branch account gets exactly one
+          branch and has no access at all until an admin assigns one.
         </div>
       </div>
 
@@ -367,15 +367,21 @@ function UserManagement({ ctx }) {
                     <p>{ROLE_DESCRIPTIONS[user.role]}</p>
                     <span className="rule-row-scope">
                       {user.is_active ? "Active" : "Deactivated"}
-                      {user.branch_ids?.length > 0
+                      {user.role === "admin"
+                        ? " · every branch"
+                        : user.branch_ids?.length > 0
                         ? ` · ${
                             branches.find((b) => b.id === user.branch_ids[0])
                               ?.name || "1 branch"
                           } only`
-                        : " · every branch"}
+                        : " · no branch (no access yet)"}
                     </span>
 
-                    {isExpanded && (
+                    {/* "Every branch" is an admin-only concept — an
+                        admin's access is unrestricted regardless of
+                        what's picked here, so there's nothing for
+                        this picker to actually do on an admin row. */}
+                    {isExpanded && user.role !== "admin" && (
                       <div className="user-branch-picker">
                         {branches.length === 0 ? (
                           <span className="user-branch-empty">
@@ -383,11 +389,13 @@ function UserManagement({ ctx }) {
                           </span>
                         ) : (
                           <>
-                            {/* One branch per account — this radio
-                                group's "none" option is what an empty
-                                branch_ids list means, so unassigning
-                                is a real, explicit choice here rather
-                                than an un-clickable checkbox. */}
+                            {/* One branch per account, capped at one —
+                                this radio group's "none" option is
+                                what an empty branch_ids list means:
+                                no branch, no access, not "every
+                                branch." Unassigning is a real,
+                                explicit choice here rather than an
+                                un-clickable checkbox. */}
                             <label className="user-branch-checkbox">
                               <input
                                 type="radio"
@@ -396,7 +404,7 @@ function UserManagement({ ctx }) {
                                 disabled={isSaving}
                                 onChange={() => toggleBranch(user, null)}
                               />
-                              Every branch (none assigned)
+                              No branch (no access until assigned)
                             </label>
 
                             {branches.map((branch) => {
@@ -476,15 +484,17 @@ function UserManagement({ ctx }) {
                       {user.is_active ? "Deactivate" : "Reactivate"}
                     </button>
 
-                    <button
-                      type="button"
-                      className="branch-add-button"
-                      onClick={() =>
-                        setExpandedUserId(isExpanded ? null : user.id)
-                      }
-                    >
-                      {isExpanded ? "Hide branches" : "Branches"}
-                    </button>
+                    {user.role !== "admin" && (
+                      <button
+                        type="button"
+                        className="branch-add-button"
+                        onClick={() =>
+                          setExpandedUserId(isExpanded ? null : user.id)
+                        }
+                      >
+                        {isExpanded ? "Hide branches" : "Branches"}
+                      </button>
+                    )}
                   </div>
                 </div>
               );

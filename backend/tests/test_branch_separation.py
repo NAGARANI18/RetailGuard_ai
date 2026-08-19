@@ -1,12 +1,11 @@
 """
 Tests for Phase 8b — admin vs. branch account separation.
 
-A branch (reviewer) account can upload into its own assigned
-branch(es), but only an admin can trigger analysis (which auto-cleans
-the data) — a branch account only sees the results once an admin has
-approved them. A branch account with no assignments at all keeps the
-permissive "sees every branch" default UserManagement.jsx already
-documents; assigning branches only ever narrows that.
+A branch (reviewer) account can upload into its own assigned branch,
+but only an admin can trigger analysis (which auto-cleans the data) —
+a branch account only sees the results once an admin has approved
+them. "Every branch" is an admin-only concept: a branch account with
+no assignment yet sees nothing at all, not everything.
 """
 
 import httpx
@@ -71,9 +70,13 @@ async def test_reviewer_cannot_start_or_run_analysis(
 ):
     branch_id = await _make_branch(test_env, "Only Branch")
 
-    reviewer, _ = await _make_client(
+    reviewer, reviewer_id = await _make_client(
         app, test_env, "reviewer1@example.com", "reviewer"
     )
+    # This test is about the analyze endpoints being admin-only, not
+    # about branch scoping — so give the reviewer its one branch
+    # first (an unassigned reviewer can't upload anywhere at all now).
+    await _assign_branch(test_env, reviewer_id, branch_id)
 
     async with reviewer:
         upload_response = await reviewer.post(
@@ -210,7 +213,9 @@ async def test_reviewer_cannot_see_another_branchs_dataset(
         assert branch_response.status_code == 403
 
 
-async def test_unassigned_reviewer_sees_every_branch(app, test_env):
+async def test_unassigned_reviewer_sees_no_branches(app, test_env):
+    # "Every branch" is an admin-only concept — a reviewer with no
+    # assignment yet sees nothing, not everything.
     await _make_branch(test_env, "Some Branch")
     await _make_branch(test_env, "Another Branch")
 
@@ -221,7 +226,7 @@ async def test_unassigned_reviewer_sees_every_branch(app, test_env):
     async with reviewer:
         response = await reviewer.get("/branches")
         assert response.status_code == 200
-        assert response.json()["count"] == 2
+        assert response.json()["count"] == 0
 
 
 async def test_branch_comparison_is_admin_only(client, app, test_env):
@@ -330,3 +335,33 @@ async def test_branches_list_shows_assigned_user_emails(
         if b["id"] == unassigned_branch_id
     )
     assert branch["assigned_users"] == []
+
+
+async def test_branch_cannot_be_assigned_to_two_users(
+    client, app, test_env
+):
+    branch_id = await _make_branch(test_env, "Exclusive Branch")
+
+    _, owner_id = await _make_client(
+        app, test_env, "owner@example.com", "reviewer"
+    )
+    await _assign_branch(test_env, owner_id, branch_id)
+
+    _, other_id = await _make_client(
+        app, test_env, "other@example.com", "reviewer"
+    )
+
+    response = await client.patch(
+        f"/auth/users/{other_id}/branches",
+        json={"branch_ids": [branch_id]},
+    )
+    assert response.status_code == 409
+    assert "owner@example.com" in response.json()["detail"]
+
+    # Re-assigning it back to its current owner is still fine — it's
+    # only a *different* owner that's rejected.
+    response = await client.patch(
+        f"/auth/users/{owner_id}/branches",
+        json={"branch_ids": [branch_id]},
+    )
+    assert response.status_code == 200

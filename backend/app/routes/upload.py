@@ -58,10 +58,11 @@ async def upload_dataset(
         )
 
     # -----------------------------------------------------
-    # Phase 8b — a branch account can only upload into a branch it's
-    # actually assigned to (an admin, or a branch account with no
-    # assignments at all yet, can upload to any branch — see
-    # get_assigned_branch_ids()'s permissive-default policy).
+    # Phase 8b — a branch account can only upload into its one
+    # assigned branch; an admin can upload to any branch. A branch
+    # account with no branch assigned yet can't upload anywhere —
+    # "every branch" is an admin-only concept, see
+    # get_assigned_branch_ids().
     # -----------------------------------------------------
 
     if not user_can_access_branch(db, current_user, branch_id):
