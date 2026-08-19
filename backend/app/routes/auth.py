@@ -1,17 +1,35 @@
 """
 RetailGuard AI
-Auth API (Phase 8 — authentication & roles)
+Auth API (Phase 8 — authentication & roles; Phase 9 — root admin)
 
-Bootstrapping: the very first account ever registered becomes admin
-automatically — there is no other admin yet to grant that role, so
-this is the one and only self-service path into the system.
-POST /auth/register then closes for good — every account after that,
-admin or branch, is created directly by an existing admin via
+There is no self-service signup anywhere in this app, for branch or
+admin accounts — every account is created by an existing admin, via
 POST /auth/users (role chosen at creation time) or promoted/demoted
-via PATCH /auth/users/{id}/role. There is no self-service signup for
-branch accounts at all; GET /auth/setup-status lets the login screen
-know whether that one-time bootstrap step is still available. Only
-two roles exist: "admin" and "reviewer" — see VALID_ROLES in
+via PATCH /auth/users/{id}/role.
+
+That leaves one real question: how does the very first admin get in,
+and what happens if every admin account is ever lost or locked out?
+Earlier this relied on "the first account ever registered becomes
+admin" plus a break-glass recovery endpoint — both self-service paths
+that turned out to be exactly as fragile as the database they
+depended on: a redeploy or an idle restart on a host with no durable
+storage wiped the admin account, and there was no way back in except
+through those same endpoints, against the same wiped database.
+
+The fix: one admin identity — RETAILGUARD_ADMIN_EMAIL /
+RETAILGUARD_ADMIN_PASSWORD, set once in the environment, never in the
+database — is checked first on every login attempt, before the
+database is even queried. A match logs in immediately and
+upserts a matching "admin", "is_active" row so every other feature
+that expects a real User row (uploaded_by, requested_by, User
+Management's list) still works — but the row is a *cache* of that
+identity, not its source of truth. Lose the database entirely and
+this admin can still log in, and logging in repairs the row right
+then. No recovery endpoint, no bootstrap race, no "who's the first
+user" bookkeeping — just one identity that isn't stored anywhere that
+can be wiped out from under it.
+
+Only two roles exist: "admin" and "reviewer" — see VALID_ROLES in
 app.services.security.
 """
 
@@ -19,7 +37,7 @@ import os
 import secrets
 from typing import Any, Dict, List
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -67,122 +85,30 @@ def _validate_password(password: str) -> str:
 
 
 # =========================================================
-# SETUP STATUS (public — lets the login screen know whether the
-# one-time bootstrap registration below is still available, without
-# requiring a token to ask)
+# ROOT ADMIN (env-anchored — see module docstring)
 # =========================================================
 
-def _no_real_users_yet(db: Session) -> bool:
-    # The hidden scheduler account (SYSTEM_USER_EMAIL) exists from the
-    # very first automated ingestion scan, often before any real
-    # person has ever registered — it must not count as a real user,
-    # or bootstrap registration would look permanently closed.
-    return (
-        db.query(User)
-        .filter(User.email != SYSTEM_USER_EMAIL)
-        .count()
-        == 0
-    )
+def _check_root_admin(db: Session, email: str, password: str):
+    """
+    Returns the (created-or-repaired) User row if email/password match
+    RETAILGUARD_ADMIN_EMAIL / RETAILGUARD_ADMIN_PASSWORD, else None.
+    Both env vars must actually be set — an empty/unset root password
+    never matches an empty submitted password.
+    """
 
+    root_email = os.environ.get(
+        "RETAILGUARD_ADMIN_EMAIL", ""
+    ).strip().lower()
+    root_password = os.environ.get("RETAILGUARD_ADMIN_PASSWORD", "")
 
-@router.get("/setup-status")
-def setup_status(db: Session = Depends(get_db)) -> Dict[str, Any]:
-    return {
-        "success": True,
-        "needs_setup": _no_real_users_yet(db),
-    }
+    if not root_email or not root_password:
+        return None
 
+    if email != root_email:
+        return None
 
-# =========================================================
-# REGISTER (bootstrap only — creates the very first admin account.
-# Once that account exists, self-service registration is closed for
-# good; every account after it — branch or admin — is created by an
-# existing admin from User Management, never self-registered. This
-# is what actually enforces "no branch signup," not just hiding the
-# option in the UI.)
-# =========================================================
-
-@router.post("/register")
-def register(
-    body: Dict[str, Any] = Body(...),
-    db: Session = Depends(get_db),
-) -> Dict[str, Any]:
-
-    if not _no_real_users_yet(db):
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                "Registration is closed — an admin account already "
-                "exists. Ask an admin to create your account from "
-                "User Management."
-            ),
-        )
-
-    email = _validate_email(body.get("email"))
-    password = _validate_password(body.get("password"))
-
-    existing = db.query(User).filter(User.email == email).first()
-
-    if existing:
-        raise HTTPException(
-            status_code=409,
-            detail=f"An account for '{email}' already exists.",
-        )
-
-    user = User(
-        email=email,
-        hashed_password=hash_password(password),
-        role="admin",
-    )
-
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-
-    token = create_access_token(user)
-
-    return {
-        "success": True,
-        "token": token,
-        "user": _user_dict(user),
-    }
-
-
-# =========================================================
-# ADMIN RECOVERY (break-glass — disabled unless explicitly turned on)
-#
-# Once bootstrap registration closes, there's deliberately no
-# self-service way back in if every admin account gets locked out or
-# its password lost — that's the whole point of closing it. This is
-# the escape hatch: it only exists at all when
-# RETAILGUARD_ADMIN_RECOVERY_KEY is set in the environment (unset by
-# default in render.yaml — sync: false, never committed), and even
-# then only works for whoever knows that secret. Turn it on in the
-# Render dashboard only when actually locked out, use it once, then
-# unset it again — leaving it on is leaving a spare key under the mat.
-# =========================================================
-
-@router.post("/admin-recovery")
-def admin_recovery(
-    body: Dict[str, Any] = Body(...),
-    db: Session = Depends(get_db),
-    x_recovery_key: str = Header(default=""),
-) -> Dict[str, Any]:
-
-    configured_key = os.environ.get(
-        "RETAILGUARD_ADMIN_RECOVERY_KEY", ""
-    )
-
-    # No key configured means this endpoint doesn't exist, full stop
-    # — same 404 either way, so an anonymous prober can't even tell
-    # recovery mode is off versus just guarding a real secret.
-    if not configured_key or not secrets.compare_digest(
-        x_recovery_key or "", configured_key
-    ):
-        raise HTTPException(status_code=404, detail="Not found.")
-
-    email = _validate_email(body.get("email"))
-    password = _validate_password(body.get("password"))
+    if not secrets.compare_digest(password, root_password):
+        return None
 
     user = db.query(User).filter(User.email == email).first()
 
@@ -190,6 +116,12 @@ def admin_recovery(
         user = User(email=email, hashed_password=hash_password(password))
         db.add(user)
 
+    # Repaired on every successful login, not just created once — a
+    # database that was wiped and rebuilt (no row at all), or a row
+    # someone else demoted/deactivated by mistake, both self-heal back
+    # to "admin, active, this password" the next time the real owner
+    # logs in with it. This account cannot be locked out by anything
+    # short of losing the environment variables themselves.
     user.hashed_password = hash_password(password)
     user.role = "admin"
     user.is_active = True
@@ -197,13 +129,7 @@ def admin_recovery(
     db.commit()
     db.refresh(user)
 
-    token = create_access_token(user)
-
-    return {
-        "success": True,
-        "token": token,
-        "user": _user_dict(user),
-    }
+    return user
 
 
 # =========================================================
@@ -219,21 +145,24 @@ def login(
     email = str(body.get("email") or "").strip().lower()
     password = str(body.get("password") or "")
 
-    user = db.query(User).filter(User.email == email).first()
+    user = _check_root_admin(db, email, password)
 
-    if user is None or not verify_password(
-        password, user.hashed_password
-    ):
-        raise HTTPException(
-            status_code=401,
-            detail="Incorrect email or password.",
-        )
+    if user is None:
+        user = db.query(User).filter(User.email == email).first()
 
-    if not user.is_active:
-        raise HTTPException(
-            status_code=403,
-            detail="This account has been deactivated.",
-        )
+        if user is None or not verify_password(
+            password, user.hashed_password
+        ):
+            raise HTTPException(
+                status_code=401,
+                detail="Incorrect email or password.",
+            )
+
+        if not user.is_active:
+            raise HTTPException(
+                status_code=403,
+                detail="This account has been deactivated.",
+            )
 
     token = create_access_token(user)
 

@@ -24,11 +24,11 @@ const PORTAL_COPY = {
 
 // No self-service signup anywhere on this screen, for either portal —
 // every account, admin or branch, is created directly by an existing
-// admin from User Management. The very first admin account is a
-// one-time exception handled outside the UI entirely (POST
-// /auth/register called directly, or the break-glass admin-recovery
-// endpoint) rather than a "create account" link sitting on a
-// production login screen.
+// admin from User Management. The one always-available admin login
+// (RETAILGUARD_ADMIN_EMAIL / RETAILGUARD_ADMIN_PASSWORD, checked
+// server-side on every POST /auth/login — see app/routes/auth.py) is
+// just a normal sign-in through the form below, not a separate UI
+// flow.
 function Login({ onAuthenticated }) {
   // Two logins sharing one screen, not two separate routes — the app
   // has no URL router, so "different login pages" here means a

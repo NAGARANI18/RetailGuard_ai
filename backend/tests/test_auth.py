@@ -1,56 +1,9 @@
 """
-Tests for Phase 8's authentication & roles layer.
+Tests for Phase 8's authentication & roles layer, and Phase 9's
+env-anchored root admin login.
 """
 
 import httpx
-
-
-async def test_registration_closes_once_an_admin_exists(client, app):
-    """
-    conftest.py's `client` fixture already created one admin (to
-    authenticate every other test). Self-service registration must be
-    closed for good the moment a real admin exists — there is no
-    "second account defaults to reviewer" path anymore. Every account
-    after the bootstrap admin, branch or admin, is created by an
-    existing admin via POST /auth/users.
-    """
-    transport = httpx.ASGITransport(app=app)
-
-    async with httpx.AsyncClient(
-        transport=transport, base_url="http://test"
-    ) as anon_client:
-
-        response = await anon_client.post(
-            "/auth/register",
-            json={
-                "email": "second-user@example.com",
-                "password": "correct-horse-battery",
-            },
-        )
-
-    assert response.status_code == 403
-
-    users_response = await client.get("/auth/users")
-    emails = {u["email"] for u in users_response.json()["users"]}
-    assert "second-user@example.com" not in emails, (
-        "a rejected registration must not leave an account behind"
-    )
-
-
-async def test_setup_status_reflects_whether_an_admin_exists(client, app):
-    transport = httpx.ASGITransport(app=app)
-
-    async with httpx.AsyncClient(
-        transport=transport, base_url="http://test"
-    ) as anon_client:
-
-        response = await anon_client.get("/auth/setup-status")
-
-    assert response.status_code == 200
-    assert response.json()["needs_setup"] is False, (
-        "the fixture's admin already exists, so the one-time "
-        "bootstrap step must report itself as no longer available"
-    )
 
 
 async def test_admin_can_create_another_admin_directly(client):
@@ -72,50 +25,7 @@ async def test_admin_can_create_another_admin_directly(client):
     assert response.json()["user"]["role"] == "admin"
 
 
-async def test_bootstrap_ignores_hidden_system_account(app, test_env):
-    """
-    Regression test for a real bug found this session: the scheduler's
-    hidden system@retailguard.internal account (created the first time
-    any ingestion scan runs — see app/services/scheduler.py) was
-    counting toward "is this the first user ever", so a real person
-    registering for the first time on a server that had already run
-    one ingestion scan got "viewer" instead of "admin" — silently
-    locking everyone out of ever reaching an admin account through the
-    normal signup flow.
-    """
-    from app.services.scheduler import _get_or_create_system_user
-
-    session = test_env["SessionLocal"]()
-    try:
-        _get_or_create_system_user(session)
-    finally:
-        session.close()
-
-    transport = httpx.ASGITransport(app=app)
-
-    async with httpx.AsyncClient(
-        transport=transport, base_url="http://test"
-    ) as anon_client:
-
-        response = await anon_client.post(
-            "/auth/register",
-            json={
-                "email": "real-first-admin@example.com",
-                "password": "correct-horse-battery",
-            },
-        )
-
-    assert response.status_code == 200
-    assert response.json()["user"]["role"] == "admin", (
-        "the hidden system account must not count toward bootstrap — "
-        "the first real person to register must still become admin"
-    )
-
-
 async def test_login_wrong_password_is_rejected(client, app):
-    # Registration is closed once the fixture's admin exists, so this
-    # account is created the same way every real branch/admin account
-    # is now: by an existing admin, via POST /auth/users.
     create_response = await client.post(
         "/auth/users",
         json={
@@ -254,69 +164,99 @@ async def test_upload_and_analysis_record_real_identities(
     assert job.requested_by == "test-admin@retailguard.test"
 
 
-async def test_admin_recovery_404s_when_no_key_is_configured(client, app):
-    # The whole point: with RETAILGUARD_ADMIN_RECOVERY_KEY unset (the
-    # default), this endpoint must not be distinguishable from one
-    # that doesn't exist at all — same 404 with or without a header.
+# =========================================================
+# ROOT ADMIN (env-anchored — see app/routes/auth.py's module
+# docstring for why this replaced self-service registration and the
+# break-glass recovery endpoint that used to live here)
+# =========================================================
+
+async def _post_login(app, email, password):
     transport = httpx.ASGITransport(app=app)
 
     async with httpx.AsyncClient(
         transport=transport, base_url="http://test"
     ) as anon_client:
 
-        response = await anon_client.post(
-            "/auth/admin-recovery",
-            json={
-                "email": "recovered@example.com",
-                "password": "correct-horse-battery",
-            },
-            headers={"X-Recovery-Key": "whatever-someone-guesses"},
+        return await anon_client.post(
+            "/auth/login",
+            json={"email": email, "password": password},
         )
 
-    assert response.status_code == 404
 
-
-async def test_admin_recovery_resets_or_creates_an_admin(
-    client, app, monkeypatch
+async def test_root_admin_logs_in_on_a_completely_empty_database(
+    app, test_env, monkeypatch
 ):
-    monkeypatch.setenv(
-        "RETAILGUARD_ADMIN_RECOVERY_KEY", "the-real-recovery-key"
+    # No client fixture here — this is the "database was just wiped,
+    # or never provisioned at all" scenario the whole mechanism exists
+    # for. There is no admin row anywhere.
+    monkeypatch.setenv("RETAILGUARD_ADMIN_EMAIL", "root@retailguard.ai")
+    monkeypatch.setenv("RETAILGUARD_ADMIN_PASSWORD", "correct-horse-battery")
+
+    response = await _post_login(
+        app, "root@retailguard.ai", "correct-horse-battery"
     )
 
-    transport = httpx.ASGITransport(app=app)
+    assert response.status_code == 200
+    assert response.json()["user"]["role"] == "admin"
+    assert response.json()["user"]["is_active"] is True
 
-    async with httpx.AsyncClient(
-        transport=transport, base_url="http://test"
-    ) as anon_client:
 
-        # Wrong key still 404s, even once one is configured.
-        wrong_key_response = await anon_client.post(
-            "/auth/admin-recovery",
-            json={
-                "email": "recovered@example.com",
-                "password": "correct-horse-battery",
-            },
-            headers={"X-Recovery-Key": "not-it"},
+async def test_root_admin_self_heals_a_demoted_and_deactivated_row(
+    app, test_env, monkeypatch
+):
+    from app.models import User
+    from app.services.security import hash_password
+
+    monkeypatch.setenv("RETAILGUARD_ADMIN_EMAIL", "root@retailguard.ai")
+    monkeypatch.setenv("RETAILGUARD_ADMIN_PASSWORD", "correct-horse-battery")
+
+    session = test_env["SessionLocal"]()
+    try:
+        # A row exists for this email, but with a stale password hash,
+        # demoted to reviewer, and deactivated -- as if someone else
+        # had messed with it, or it survived from before this account
+        # was the root admin.
+        tampered = User(
+            email="root@retailguard.ai",
+            hashed_password=hash_password("some-other-password"),
+            role="reviewer",
+            is_active=False,
         )
-        assert wrong_key_response.status_code == 404
+        session.add(tampered)
+        session.commit()
+    finally:
+        session.close()
 
-        recover_response = await anon_client.post(
-            "/auth/admin-recovery",
-            json={
-                "email": "recovered@example.com",
-                "password": "correct-horse-battery",
-            },
-            headers={"X-Recovery-Key": "the-real-recovery-key"},
-        )
-        assert recover_response.status_code == 200
-        assert recover_response.json()["user"]["role"] == "admin"
+    response = await _post_login(
+        app, "root@retailguard.ai", "correct-horse-battery"
+    )
 
-        login_response = await anon_client.post(
-            "/auth/login",
-            json={
-                "email": "recovered@example.com",
-                "password": "correct-horse-battery",
-            },
-        )
-        assert login_response.status_code == 200
-        assert login_response.json()["user"]["role"] == "admin"
+    assert response.status_code == 200
+    assert response.json()["user"]["role"] == "admin"
+    assert response.json()["user"]["is_active"] is True
+
+
+async def test_root_admin_wrong_password_falls_through_to_normal_401(
+    app, test_env, monkeypatch
+):
+    monkeypatch.setenv("RETAILGUARD_ADMIN_EMAIL", "root@retailguard.ai")
+    monkeypatch.setenv("RETAILGUARD_ADMIN_PASSWORD", "correct-horse-battery")
+
+    response = await _post_login(
+        app, "root@retailguard.ai", "totally-wrong-password"
+    )
+
+    assert response.status_code == 401
+
+
+async def test_root_admin_login_disabled_when_env_vars_unset(
+    app, test_env, monkeypatch
+):
+    monkeypatch.delenv("RETAILGUARD_ADMIN_EMAIL", raising=False)
+    monkeypatch.delenv("RETAILGUARD_ADMIN_PASSWORD", raising=False)
+
+    response = await _post_login(
+        app, "root@retailguard.ai", "correct-horse-battery"
+    )
+
+    assert response.status_code == 401

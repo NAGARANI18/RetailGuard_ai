@@ -6,30 +6,40 @@
 # process — more than one worker would mean more than one scheduler
 # competing over the same files).
 #
-# Free-tier note: the web service itself still has NO persistent
-# disk — a paid plan + a `disk:` block (mountPath e.g. /var/data, with
+# Free-tier note: the web service itself has NO persistent disk — a
+# paid plan + a `disk:` block (mountPath e.g. /var/data, with
 # RETAILGUARD_DATA_ROOT set to it) is required for uploaded/clean/
-# error CSV files to survive a redeploy or an idle scale-to-zero
-# sleep. What no longer depends on that: the *database*. It now runs
-# on the free `retailguard-db` Postgres instance declared below
-# instead of a SQLite file living on that same wiped-clean disk — so
-# users, branches, datasets, and analysis history all survive
-# restarts even without a paid plan. (Render's free Postgres does
-# expire after a set number of days of the account's plan — check the
-# dashboard's expiration date and upgrade before it hits, or the
-# database, not just the disk, goes away.)
+# error CSV files, and for a SQLite-backed database, to survive a
+# redeploy or an idle scale-to-zero sleep.
+#
+# `databases:` below declares a free `retailguard-db` Postgres
+# instance and DATABASE_URL is wired to point at it via
+# `fromDatabase` — but that wiring ONLY actually happens if this
+# service was created through Render's Blueprint flow (New ->
+# Blueprint) and a Blueprint sync has run. A service created as a
+# plain Web Service instead (pointed at this repo directly) never
+# provisions the database or sets DATABASE_URL just because this
+# file changed — check the Render dashboard for a real DATABASE_URL
+# value and a real retailguard-db resource; if neither exists,
+# provision the Postgres database by hand and set DATABASE_URL on the
+# web service yourself. Without it, app/db.py falls back to the same
+# wiped-on-restart SQLite file as everything else on this plan, and
+# every dataset/branch/user gets lost right along with it.
+#
+# What no longer depends on any of this: logging in as an admin. See
+# RETAILGUARD_ADMIN_EMAIL / RETAILGUARD_ADMIN_PASSWORD below and the
+# module docstring in app/routes/auth.py — that identity lives in the
+# environment, not the database, specifically so a wiped/never-
+# provisioned database can never lock every admin out of their own
+# app again.
 #
 # Deploy: connect this repo in the Render dashboard as a Blueprint
 # (New -> Blueprint), or `render blueprint launch` with the Render
-# CLI. RETAILGUARD_SECRET_KEY, RETAILGUARD_FRONTEND_ORIGINS, and
-# RETAILGUARD_ADMIN_RECOVERY_KEY are marked sync: false — set their
-# real values in the dashboard, never commit them here.
-#
-# RETAILGUARD_ADMIN_RECOVERY_KEY specifically: leave it unset day to
-# day — POST /auth/admin-recovery 404s (as if it doesn't exist) while
-# it's blank. Only set it, use the endpoint once to reset/create an
-# admin, then clear it again, if every admin account is ever locked
-# out.
+# CLI. RETAILGUARD_SECRET_KEY, RETAILGUARD_FRONTEND_ORIGINS,
+# RETAILGUARD_ADMIN_EMAIL, and RETAILGUARD_ADMIN_PASSWORD are marked
+# sync: false — set their real values in the dashboard, never commit
+# them here. RETAILGUARD_ADMIN_PASSWORD in particular: treat it like
+# any other production credential, not a throwaway value.
 ########################################################
 
 databases:
@@ -54,7 +64,9 @@ services:
         sync: false
       - key: RETAILGUARD_FRONTEND_ORIGINS
         sync: false
-      - key: RETAILGUARD_ADMIN_RECOVERY_KEY
+      - key: RETAILGUARD_ADMIN_EMAIL
+        sync: false
+      - key: RETAILGUARD_ADMIN_PASSWORD
         sync: false
       - key: RETAILGUARD_TOKEN_MINUTES
         value: "480"
