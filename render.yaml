@@ -21,9 +21,15 @@
 #
 # Deploy: connect this repo in the Render dashboard as a Blueprint
 # (New -> Blueprint), or `render blueprint launch` with the Render
-# CLI. RETAILGUARD_SECRET_KEY and RETAILGUARD_FRONTEND_ORIGINS are
-# marked sync: false — set their real values in the dashboard, never
-# commit them here.
+# CLI. RETAILGUARD_SECRET_KEY, RETAILGUARD_FRONTEND_ORIGINS, and
+# RETAILGUARD_ADMIN_RECOVERY_KEY are marked sync: false — set their
+# real values in the dashboard, never commit them here.
+#
+# RETAILGUARD_ADMIN_RECOVERY_KEY specifically: leave it unset day to
+# day — POST /auth/admin-recovery 404s (as if it doesn't exist) while
+# it's blank. Only set it, use the endpoint once to reset/create an
+# admin, then clear it again, if every admin account is ever locked
+# out.
 ########################################################
 
 databases:
@@ -47,6 +53,8 @@ services:
       - key: RETAILGUARD_SECRET_KEY
         sync: false
       - key: RETAILGUARD_FRONTEND_ORIGINS
+        sync: false
+      - key: RETAILGUARD_ADMIN_RECOVERY_KEY
         sync: false
       - key: RETAILGUARD_TOKEN_MINUTES
         value: "480"

@@ -15,9 +15,11 @@ two roles exist: "admin" and "reviewer" — see VALID_ROLES in
 app.services.security.
 """
 
+import os
+import secrets
 from typing import Any, Dict, List
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -134,6 +136,64 @@ def register(
     )
 
     db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    token = create_access_token(user)
+
+    return {
+        "success": True,
+        "token": token,
+        "user": _user_dict(user),
+    }
+
+
+# =========================================================
+# ADMIN RECOVERY (break-glass — disabled unless explicitly turned on)
+#
+# Once bootstrap registration closes, there's deliberately no
+# self-service way back in if every admin account gets locked out or
+# its password lost — that's the whole point of closing it. This is
+# the escape hatch: it only exists at all when
+# RETAILGUARD_ADMIN_RECOVERY_KEY is set in the environment (unset by
+# default in render.yaml — sync: false, never committed), and even
+# then only works for whoever knows that secret. Turn it on in the
+# Render dashboard only when actually locked out, use it once, then
+# unset it again — leaving it on is leaving a spare key under the mat.
+# =========================================================
+
+@router.post("/admin-recovery")
+def admin_recovery(
+    body: Dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+    x_recovery_key: str = Header(default=""),
+) -> Dict[str, Any]:
+
+    configured_key = os.environ.get(
+        "RETAILGUARD_ADMIN_RECOVERY_KEY", ""
+    )
+
+    # No key configured means this endpoint doesn't exist, full stop
+    # — same 404 either way, so an anonymous prober can't even tell
+    # recovery mode is off versus just guarding a real secret.
+    if not configured_key or not secrets.compare_digest(
+        x_recovery_key or "", configured_key
+    ):
+        raise HTTPException(status_code=404, detail="Not found.")
+
+    email = _validate_email(body.get("email"))
+    password = _validate_password(body.get("password"))
+
+    user = db.query(User).filter(User.email == email).first()
+
+    if user is None:
+        user = User(email=email, hashed_password=hash_password(password))
+        db.add(user)
+
+    user.hashed_password = hash_password(password)
+    user.role = "admin"
+    user.is_active = True
+
     db.commit()
     db.refresh(user)
 

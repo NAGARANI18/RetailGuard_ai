@@ -252,3 +252,71 @@ async def test_upload_and_analysis_record_real_identities(
     )
     assert job is not None
     assert job.requested_by == "test-admin@retailguard.test"
+
+
+async def test_admin_recovery_404s_when_no_key_is_configured(client, app):
+    # The whole point: with RETAILGUARD_ADMIN_RECOVERY_KEY unset (the
+    # default), this endpoint must not be distinguishable from one
+    # that doesn't exist at all — same 404 with or without a header.
+    transport = httpx.ASGITransport(app=app)
+
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://test"
+    ) as anon_client:
+
+        response = await anon_client.post(
+            "/auth/admin-recovery",
+            json={
+                "email": "recovered@example.com",
+                "password": "correct-horse-battery",
+            },
+            headers={"X-Recovery-Key": "whatever-someone-guesses"},
+        )
+
+    assert response.status_code == 404
+
+
+async def test_admin_recovery_resets_or_creates_an_admin(
+    client, app, monkeypatch
+):
+    monkeypatch.setenv(
+        "RETAILGUARD_ADMIN_RECOVERY_KEY", "the-real-recovery-key"
+    )
+
+    transport = httpx.ASGITransport(app=app)
+
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://test"
+    ) as anon_client:
+
+        # Wrong key still 404s, even once one is configured.
+        wrong_key_response = await anon_client.post(
+            "/auth/admin-recovery",
+            json={
+                "email": "recovered@example.com",
+                "password": "correct-horse-battery",
+            },
+            headers={"X-Recovery-Key": "not-it"},
+        )
+        assert wrong_key_response.status_code == 404
+
+        recover_response = await anon_client.post(
+            "/auth/admin-recovery",
+            json={
+                "email": "recovered@example.com",
+                "password": "correct-horse-battery",
+            },
+            headers={"X-Recovery-Key": "the-real-recovery-key"},
+        )
+        assert recover_response.status_code == 200
+        assert recover_response.json()["user"]["role"] == "admin"
+
+        login_response = await anon_client.post(
+            "/auth/login",
+            json={
+                "email": "recovered@example.com",
+                "password": "correct-horse-battery",
+            },
+        )
+        assert login_response.status_code == 200
+        assert login_response.json()["user"]["role"] == "admin"
