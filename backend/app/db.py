@@ -16,7 +16,7 @@ DATABASE_URL, nothing else) once/if this needs to run somewhere with
 concurrent multi-process access.
 """
 
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from app.paths import DATA_DIR
@@ -39,9 +39,33 @@ engine = create_engine(
     DATABASE_URL,
     # SQLite + a single-process dev server accessed from multiple
     # request threads needs this relaxed, same as any other FastAPI +
-    # SQLite setup.
-    connect_args={"check_same_thread": False},
+    # SQLite setup. `timeout` is the sqlite3 busy-timeout in seconds —
+    # how long a connection waits on a lock before raising, instead of
+    # failing immediately.
+    connect_args={"check_same_thread": False, "timeout": 30},
 )
+
+
+@event.listens_for(engine, "connect")
+def _set_sqlite_pragmas(dbapi_connection, connection_record):
+    """
+    Default SQLite locking is fragile the moment more than one thread
+    touches the file at once — which this app always has, since the
+    scheduler (Phase 6) polls and writes from a background thread
+    while request threads are doing the same. Without this, a request
+    landing mid-write from the scheduler fails outright with
+    "database is locked" instead of just waiting a moment — that
+    surfaced as analysis requests dying right after upload.
+
+    WAL mode lets readers proceed while a writer is mid-transaction
+    (rather than blocking everyone); busy_timeout makes any remaining
+    contention retry for up to 30s instead of erroring immediately.
+    """
+
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.execute("PRAGMA busy_timeout=30000")
+    cursor.close()
 
 SessionLocal = sessionmaker(
     autocommit=False,
