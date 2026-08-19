@@ -119,6 +119,16 @@ function BranchDatasets({ ctx }) {
                     : ""}
                 </span>
 
+                {dataset.status === "resolved" &&
+                  dataset.unresolved_row_count > 0 && (
+                    <span
+                      className="branch-status-pill branch-status-unresolved"
+                      title="Some rows couldn't be automatically cleaned and need a manual look — open this dataset's Dashboard for details."
+                    >
+                      ⚠ {dataset.unresolved_row_count.toLocaleString()} unresolved
+                    </span>
+                  )}
+
                 {isOpenable(dataset) ? (
                   <button
                     type="button"

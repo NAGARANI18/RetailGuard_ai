@@ -88,6 +88,16 @@ class Dataset(Base):
     # of just one number that's implicitly always "before".
     cleaned_quality_score = Column(Float, nullable=True)
 
+    # How many rows survived cleaning with something still unresolved
+    # (auto_cleaner.py's "unfixable" records — see run_cleaning() in
+    # routes/analysis.py). NULL until cleaned, same convention as
+    # cleaned_quality_score above; 0 once cleaned means genuinely
+    # nothing was left unresolved, not "unknown". Persisted here (not
+    # just returned in the one-time clean response) so dataset lists
+    # and trend charts can show it without re-deriving it from a job's
+    # stored result JSON every time.
+    unresolved_row_count = Column(Integer, nullable=True)
+
     # "uploaded" -> "analyzed" (detected) -> "resolved" (cleaned).
     # Older statuses ("quarantined", "reviewing") belonged to the
     # manual quarantine-review workflow, fully replaced by the
@@ -114,6 +124,7 @@ class Dataset(Base):
             "total_columns": self.total_columns,
             "quality_score": self.quality_score,
             "cleaned_quality_score": self.cleaned_quality_score,
+            "unresolved_row_count": self.unresolved_row_count,
             "status": self.status,
         }
 

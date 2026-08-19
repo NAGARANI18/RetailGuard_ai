@@ -92,6 +92,7 @@ def quality_trends(
                 # zero").
                 "quality_score": dataset.quality_score,
                 "cleaned_quality_score": dataset.cleaned_quality_score,
+                "unresolved_row_count": dataset.unresolved_row_count,
                 "source_row_count": dataset.source_row_count,
             }
             for dataset in datasets

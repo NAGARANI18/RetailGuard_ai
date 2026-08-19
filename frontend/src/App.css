@@ -755,6 +755,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .branch-status-analyzed { background: var(--rg-blue-soft); color: var(--rg-blue); }
 .branch-status-quarantined { background: var(--rg-danger-soft); color: var(--rg-danger); }
 .branch-status-resolved { background: var(--rg-green-soft); color: var(--rg-green-dark); }
+.branch-status-unresolved { background: var(--rg-danger-soft); color: var(--rg-danger); }
 
 /* Preprocessing screen */
 

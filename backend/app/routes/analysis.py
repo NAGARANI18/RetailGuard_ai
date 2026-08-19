@@ -1947,6 +1947,7 @@ def run_cleaning(
 
     dataset.status = "resolved"
     dataset.cleaned_quality_score = cleaned_score_snapshot["quality_score"]
+    dataset.unresolved_row_count = len(error_reasons_by_row)
     db.commit()
 
     return clean_for_json(result)

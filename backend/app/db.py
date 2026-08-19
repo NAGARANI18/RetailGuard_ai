@@ -196,3 +196,12 @@ def _apply_lightweight_migrations():
                     "cleaned_quality_score FLOAT"
                 )
             )
+
+    if "unresolved_row_count" not in existing_columns:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "ALTER TABLE datasets ADD COLUMN "
+                    "unresolved_row_count INTEGER"
+                )
+            )

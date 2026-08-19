@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import {
+  Bar,
   CartesianGrid,
+  ComposedChart,
   Legend,
   Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -166,11 +167,22 @@ function QualityTrends({ ctx }) {
     fullDate: formatDateTime(point.uploaded_at),
     beforeScore: point.quality_score,
     afterScore: point.cleaned_quality_score ?? null,
+    unresolvedCount: point.unresolved_row_count ?? null,
     filename: point.filename,
   }));
 
   const hasAnyCleanedPoint = chartData.some(
     (point) => point.afterScore !== null
+  );
+
+  // Row counts and percentage scores don't belong on the same 0-100
+  // axis (a count of "12" would look like a rounding error next to
+  // "85%") — plotted as bars against their own right-hand axis
+  // instead, only once there's at least one nonzero count to show,
+  // so a branch with a clean record doesn't carry an empty axis for
+  // no reason.
+  const hasAnyUnresolvedCount = chartData.some(
+    (point) => (point.unresolvedCount || 0) > 0
   );
 
   return (
@@ -297,7 +309,7 @@ function QualityTrends({ ctx }) {
             </div>
           ) : (
             <ResponsiveContainer width="100%" height={280}>
-              <LineChart
+              <ComposedChart
                 data={chartData}
                 margin={{ top: 16, right: 24, bottom: 8, left: 0 }}
               >
@@ -312,19 +324,42 @@ function QualityTrends({ ctx }) {
                   tickLine={false}
                 />
                 <YAxis
+                  yAxisId="score"
                   domain={[0, 100]}
                   tick={{ fontSize: 11, fill: "#8291a1" }}
                   axisLine={false}
                   tickLine={false}
                   width={34}
                 />
+                {hasAnyUnresolvedCount && (
+                  <YAxis
+                    yAxisId="count"
+                    orientation="right"
+                    allowDecimals={false}
+                    tick={{ fontSize: 11, fill: "#8291a1" }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={34}
+                  />
+                )}
                 <Tooltip
-                  formatter={(value, name) => [
-                    value === null || value === undefined
-                      ? "Not cleaned yet"
-                      : `${value}%`,
-                    name,
-                  ]}
+                  formatter={(value, name) => {
+                    if (name === "Unresolved records") {
+                      return [
+                        value === null || value === undefined
+                          ? "Not cleaned yet"
+                          : value.toLocaleString(),
+                        name,
+                      ];
+                    }
+
+                    return [
+                      value === null || value === undefined
+                        ? "Not cleaned yet"
+                        : `${value}%`,
+                      name,
+                    ];
+                  }}
                   labelFormatter={(_, payload) =>
                     payload?.[0]?.payload?.fullDate || ""
                   }
@@ -337,7 +372,18 @@ function QualityTrends({ ctx }) {
                 <Legend
                   wrapperStyle={{ fontSize: 11, paddingTop: 8 }}
                 />
+                {hasAnyUnresolvedCount && (
+                  <Bar
+                    yAxisId="count"
+                    dataKey="unresolvedCount"
+                    name="Unresolved records"
+                    fill="#a8c8ea"
+                    radius={[3, 3, 0, 0]}
+                    barSize={18}
+                  />
+                )}
                 <Line
+                  yAxisId="score"
                   type="monotone"
                   dataKey="beforeScore"
                   name="Before cleaning"
@@ -348,6 +394,7 @@ function QualityTrends({ ctx }) {
                 />
                 {hasAnyCleanedPoint && (
                   <Line
+                    yAxisId="score"
                     type="monotone"
                     dataKey="afterScore"
                     name="After cleaning"
@@ -358,7 +405,7 @@ function QualityTrends({ ctx }) {
                     connectNulls={false}
                   />
                 )}
-              </LineChart>
+              </ComposedChart>
             </ResponsiveContainer>
           )}
         </div>
