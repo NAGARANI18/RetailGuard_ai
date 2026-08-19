@@ -22,6 +22,14 @@ router = APIRouter(
 )
 
 
+# Kept in sync with the frontend's own check (see MAX_UPLOAD_SIZE_BYTES
+# in frontend/src/App.jsx) — that check just saves a round trip; this
+# is the enforcement that actually matters, since a client-side limit
+# alone can always be bypassed (curl, a modified frontend, etc.).
+MAX_UPLOAD_SIZE_MB = 5
+MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024
+
+
 # =========================================================
 # UPLOAD DATASET
 # =========================================================
@@ -97,12 +105,27 @@ async def upload_dataset(
 
         contents = await file.read()
 
+        if len(contents) > MAX_UPLOAD_SIZE_BYTES:
+
+            raise HTTPException(
+                status_code=413,
+                detail=(
+                    f"'{safe_filename}' is "
+                    f"{len(contents) / (1024 * 1024):.1f}MB — the "
+                    f"limit is {MAX_UPLOAD_SIZE_MB}MB."
+                ),
+            )
+
         with open(
             file_path,
             "wb"
         ) as output:
 
             output.write(contents)
+
+    except HTTPException:
+
+        raise
 
     except Exception as exc:
 

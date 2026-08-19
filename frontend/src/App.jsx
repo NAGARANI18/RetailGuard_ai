@@ -34,6 +34,13 @@ import {
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
+// Kept in sync with the backend's own limit (see MAX_UPLOAD_SIZE_BYTES
+// in app/routes/upload.py) — rejecting an oversized file here saves a
+// round trip, but the backend still enforces this itself since a
+// client-side check alone can always be bypassed.
+const MAX_UPLOAD_SIZE_MB = 5;
+const MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024;
+
 // Installed once, at module load — before any component has a chance
 // to fire its first fetch() — so every request this app makes to its
 // own backend already carries the current session's Bearer token.
@@ -349,6 +356,17 @@ function App() {
       return;
     }
 
+    if (selectedFile.size > MAX_UPLOAD_SIZE_BYTES) {
+      setError(
+        `"${selectedFile.name}" is ${(
+          selectedFile.size /
+          (1024 * 1024)
+        ).toFixed(1)}MB — the limit is ${MAX_UPLOAD_SIZE_MB}MB.`
+      );
+
+      return;
+    }
+
     setError("");
     setFile(selectedFile);
 
@@ -379,6 +397,17 @@ function App() {
     ) {
       setError(
         "Only CSV files are supported."
+      );
+
+      return;
+    }
+
+    if (droppedFile.size > MAX_UPLOAD_SIZE_BYTES) {
+      setError(
+        `"${droppedFile.name}" is ${(
+          droppedFile.size /
+          (1024 * 1024)
+        ).toFixed(1)}MB — the limit is ${MAX_UPLOAD_SIZE_MB}MB.`
       );
 
       return;

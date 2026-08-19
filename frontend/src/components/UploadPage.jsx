@@ -158,7 +158,7 @@ function UploadPage({ ctx }) {
 
 
                   <span className="upload-hint">
-                    Only CSV files are supported
+                    Only CSV files are supported, up to 5MB
                   </span>
 
 
@@ -205,7 +205,7 @@ function UploadPage({ ctx }) {
                       loading || !canReview
                     }
                   >
-                    {isAdmin ? "Continue to Preprocessing" : "Upload Dataset"}
+                    {isAdmin ? "Analyze Dataset" : "Upload Dataset"}
 
                     <span>
                       →
