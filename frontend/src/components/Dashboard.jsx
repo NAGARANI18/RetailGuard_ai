@@ -34,6 +34,14 @@ function Dashboard({ ctx }) {
     downloadCSV
   } = ctx;
 
+  // {"Wrong Data Types": 8, "Out of Range": 4, ...} from the clean
+  // response — a dataset cleaned before this field existed (an older
+  // stored job result) simply won't have it, hence the fallback to
+  // the old flat wording in the panel below.
+  const errorBreakdownEntries = Object.entries(
+    analysis?.error_breakdown || {}
+  ).filter(([, count]) => count > 0);
+
 
       return (
         <div className="dashboard-screen">
@@ -153,7 +161,15 @@ function Dashboard({ ctx }) {
 
                 <div className="unresolved-row">
                   <span>Reason</span>
-                  <strong>Could not be automatically cleaned</strong>
+                  {errorBreakdownEntries.length > 0 ? (
+                    <strong>
+                      {errorBreakdownEntries
+                        .map(([label, count]) => `${label} (${count})`)
+                        .join(", ")}
+                    </strong>
+                  ) : (
+                    <strong>Could not be automatically cleaned</strong>
+                  )}
                 </div>
 
                 <div className="unresolved-row">

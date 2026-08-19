@@ -1862,6 +1862,19 @@ def run_cleaning(
     error_records = preprocessing_summary.pop("error_records", [])
     error_reasons_by_row: Dict[int, list] = {}
 
+    # Same display names issue_distribution above already uses, so
+    # the Dashboard's "Unresolved Issues" breakdown reads as the same
+    # categories everywhere else in the app, not a second vocabulary.
+    ISSUE_TYPE_LABELS = {
+        "missing_values": "Missing Values",
+        "wrong_data_types": "Wrong Data Types",
+        "duplicates": "Duplicates",
+        "out_of_range": "Out of Range",
+        "statistical_outliers": "Statistical Outliers",
+    }
+
+    error_breakdown: Dict[str, int] = {}
+
     for record in error_records:
         row = record.get("row")
 
@@ -1872,6 +1885,11 @@ def run_cleaning(
             f"{record.get('issue_type', 'issue')} could not be fixed"
         )
         error_reasons_by_row.setdefault(int(row), []).append(reason)
+
+        label = ISSUE_TYPE_LABELS.get(
+            record.get("issue_type"), "Other"
+        )
+        error_breakdown[label] = error_breakdown.get(label, 0) + 1
 
     error_file = None
 
@@ -1911,6 +1929,7 @@ def run_cleaning(
         "clean_file": f"repaired/clean/{clean_path.name}",
         "error_file": error_file,
         "error_row_count": len(error_reasons_by_row),
+        "error_breakdown": error_breakdown,
         "quality_score": dataset.quality_score,
         "cleaned_quality_score": cleaned_score_snapshot["quality_score"],
         "cleaned_quality_breakdown": cleaned_score_snapshot[

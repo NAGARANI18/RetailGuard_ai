@@ -73,6 +73,7 @@ async def test_upload_detect_then_clean_produces_clean_file(client):
     assert result["error_file"]
     assert result["error_row_count"] == 1
     assert result["dropped_row_count"] >= 2  # the duplicate + the unfixable row
+    assert result["error_breakdown"] == {"Wrong Data Types": 1}
 
     clean_filename = result["clean_file"].rsplit("/", 1)[-1]
 
@@ -211,6 +212,7 @@ async def test_clean_with_nothing_unfixable_has_no_error_file(client):
     assert result["clean_file"]
     assert result["error_file"] is None
     assert result["error_row_count"] == 0
+    assert result["error_breakdown"] == {}
 
 
 async def test_cleaning_before_analysis_is_rejected(client):
