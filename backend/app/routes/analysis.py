@@ -638,6 +638,80 @@ def build_outlier_records(
 
 
 # =========================================================
+# QUALITY SCORE SNAPSHOT (reusable — see run_analysis()'s inline
+# "QUALITY SCORE" section for the original three-pillar formula this
+# mirrors, and run_cleaning() for where this gets its second use:
+# scoring the *cleaned* data the same way, so "before vs after" is a
+# real persisted comparison instead of an assumption)
+# =========================================================
+
+def _quality_score_snapshot(
+    df: pd.DataFrame, rules
+) -> Dict[str, Any]:
+    """
+    completeness / validity / uniqueness, averaged, computed fresh
+    against whatever dataframe is passed in. run_analysis() only ever
+    needed this once (the raw upload) so it stayed inline there;
+    run_cleaning() needs the exact same formula applied to the
+    cleaned output, hence pulling it out here rather than duplicating
+    it a second time.
+    """
+
+    total_rows = int(len(df))
+    total_columns = int(len(df.columns))
+    total_cells = total_rows * total_columns
+
+    missing_cells = int(df.isna().sum().sum()) if total_cells else 0
+
+    try:
+        validation = validate_dataset(df, rules)
+
+        wrong_type_count = int(
+            validation.get("wrong_types", {})
+            .get("total_wrong_types", 0)
+        )
+        out_of_range_count = int(
+            validation.get("out_of_range", {})
+            .get("total_out_of_range", 0)
+        )
+    except Exception as exc:
+
+        print("QUALITY SCORE SNAPSHOT VALIDATION WARNING:", repr(exc))
+
+        wrong_type_count = 0
+        out_of_range_count = 0
+
+    invalid_cells = wrong_type_count + out_of_range_count
+
+    duplicate_count = (
+        int(df.duplicated(keep=False).sum()) if total_rows else 0
+    )
+
+    if total_cells > 0:
+        completeness = max(0, 100 * (1 - missing_cells / total_cells))
+        validity = max(0, 100 * (1 - invalid_cells / total_cells))
+    else:
+        completeness = 100
+        validity = 100
+
+    if total_rows > 0:
+        uniqueness = max(0, 100 * (1 - duplicate_count / total_rows))
+    else:
+        uniqueness = 100
+
+    score = round((completeness + validity + uniqueness) / 3, 2)
+
+    return {
+        "quality_score": score,
+        "quality_breakdown": {
+            "completeness": round(completeness, 2),
+            "validity": round(validity, 2),
+            "uniqueness": round(uniqueness, 2),
+        },
+    }
+
+
+# =========================================================
 # ANALYZE DATASET
 # =========================================================
 
@@ -1754,6 +1828,30 @@ def run_cleaning(
         )
 
     # -----------------------------------------------------
+    # "AFTER CLEANING" QUALITY SCORE — scored on exactly the same
+    # columns the original upload had (auto_clean_dataset() adds a
+    # "Flagged" column of its own; scoring that too would make
+    # "before vs after" an apples-to-oranges comparison, not a fair
+    # one).
+    # -----------------------------------------------------
+
+    try:
+        scoring_df = cleaned_df[
+            [c for c in cleaned_df.columns if c in df.columns]
+        ]
+        cleaned_score_snapshot = _quality_score_snapshot(
+            scoring_df, rules
+        )
+    except Exception as exc:
+
+        print("CLEANED QUALITY SCORE WARNING:", repr(exc))
+
+        cleaned_score_snapshot = {
+            "quality_score": None,
+            "quality_breakdown": None,
+        }
+
+    # -----------------------------------------------------
     # ERROR REPORT — only the rows an active fix genuinely couldn't
     # resolve (auto_cleaner.py's "unfixable" records), never the full
     # set of detected issues; a row admin-dropped by an explicit
@@ -1813,6 +1911,11 @@ def run_cleaning(
         "clean_file": f"repaired/clean/{clean_path.name}",
         "error_file": error_file,
         "error_row_count": len(error_reasons_by_row),
+        "quality_score": dataset.quality_score,
+        "cleaned_quality_score": cleaned_score_snapshot["quality_score"],
+        "cleaned_quality_breakdown": cleaned_score_snapshot[
+            "quality_breakdown"
+        ],
         "preprocessing": preprocessing_summary,
         "details": {
             "missing": {"records": buckets["missing_values"]},
@@ -1824,6 +1927,7 @@ def run_cleaning(
     }
 
     dataset.status = "resolved"
+    dataset.cleaned_quality_score = cleaned_score_snapshot["quality_score"]
     db.commit()
 
     return clean_for_json(result)

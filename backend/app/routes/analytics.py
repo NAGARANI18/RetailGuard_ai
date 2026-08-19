@@ -85,7 +85,13 @@ def quality_trends(
                 "dataset_id": dataset.dataset_id,
                 "filename": dataset.filename,
                 "uploaded_at": dataset.uploaded_at.isoformat(),
+                # Before cleaning (scored at detection time) and
+                # after (scored again once/if this dataset was
+                # actually cleaned — None until then, not 0, so a
+                # chart can tell "not cleaned yet" apart from "scored
+                # zero").
                 "quality_score": dataset.quality_score,
+                "cleaned_quality_score": dataset.cleaned_quality_score,
                 "source_row_count": dataset.source_row_count,
             }
             for dataset in datasets

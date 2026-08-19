@@ -74,7 +74,19 @@ class Dataset(Base):
 
     total_columns = Column(Integer, default=0)
 
+    # The score at detection time — computed from the raw uploaded
+    # data, before any auto-cleaning touches it. Never updated again
+    # after this dataset is cleaned; see cleaned_quality_score below
+    # for that.
     quality_score = Column(Float, nullable=True)
+
+    # The same three-pillar score, recomputed against the cleaned
+    # output once cleaning actually runs — NULL until then (a dataset
+    # that's only been analyzed, never cleaned, has no "after" yet).
+    # Together with quality_score above, this is what lets Quality
+    # Trends chart "before cleaning" against "after cleaning" instead
+    # of just one number that's implicitly always "before".
+    cleaned_quality_score = Column(Float, nullable=True)
 
     # "uploaded" -> "analyzed" (detected) -> "resolved" (cleaned).
     # Older statuses ("quarantined", "reviewing") belonged to the
@@ -101,6 +113,7 @@ class Dataset(Base):
             "source_row_count": self.source_row_count,
             "total_columns": self.total_columns,
             "quality_score": self.quality_score,
+            "cleaned_quality_score": self.cleaned_quality_score,
             "status": self.status,
         }
 

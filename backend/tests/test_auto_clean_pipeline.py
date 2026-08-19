@@ -128,6 +128,64 @@ async def test_upload_detect_then_clean_produces_clean_file(client):
     assert "filled" in missing_actions or "dropped" in missing_actions
 
 
+async def test_cleaning_records_a_before_and_after_quality_score(
+    client, db_session
+):
+    """
+    quality_score is set at detection time (before cleaning);
+    cleaned_quality_score only shows up once/if this dataset is
+    actually cleaned, and — for a file with real, fixable issues —
+    should score higher than the raw one, since cleaning fixed
+    exactly what dragged it down.
+    """
+    csv_bytes = (
+        b"id,price,quantity\n"
+        b"1,10.00,5\n"
+        b"2,,7\n"          # missing price -- fillable
+        b"3,20.00,-2\n"    # out of range -- clippable
+    )
+
+    upload_response = await client.post(
+        "/upload",
+        files={"file": ("dirty.csv", csv_bytes, "text/csv")},
+    )
+    dataset_id = upload_response.json()["dataset_id"]
+
+    start_response = await client.post(f"/analysis/{dataset_id}/start")
+    await _poll_until_done(client, start_response.json()["job_id"])
+
+    from app.models import Dataset
+
+    dataset = (
+        db_session.query(Dataset)
+        .filter(Dataset.dataset_id == dataset_id)
+        .first()
+    )
+    assert dataset.quality_score is not None
+    assert dataset.cleaned_quality_score is None, (
+        "no 'after' score should exist before cleaning has actually run"
+    )
+
+    clean_response = await client.post(f"/analysis/{dataset_id}/clean")
+    assert clean_response.status_code == 200
+
+    result = clean_response.json()
+    assert result["cleaned_quality_score"] is not None
+    assert result["cleaned_quality_score"] >= result["quality_score"]
+
+    db_session.refresh(dataset)
+    assert dataset.cleaned_quality_score == result["cleaned_quality_score"]
+
+    # The analytics trend endpoint must surface both numbers too —
+    # this dataset has no branch, so the unscoped ("every branch the
+    # account can see") call is what actually includes it.
+    trend_response = await client.get("/analytics/quality-trends")
+    points = trend_response.json()["points"]
+    point = next(p for p in points if p["dataset_id"] == dataset_id)
+    assert point["quality_score"] == result["quality_score"]
+    assert point["cleaned_quality_score"] == result["cleaned_quality_score"]
+
+
 async def test_clean_with_nothing_unfixable_has_no_error_file(client):
     csv_bytes = b"id,price\n1,10.00\n2,20.00\n"
 

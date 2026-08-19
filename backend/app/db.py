@@ -187,3 +187,12 @@ def _apply_lightweight_migrations():
                     "VARCHAR"
                 )
             )
+
+    if "cleaned_quality_score" not in existing_columns:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "ALTER TABLE datasets ADD COLUMN "
+                    "cleaned_quality_score FLOAT"
+                )
+            )

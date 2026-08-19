@@ -87,6 +87,50 @@ function Dashboard({ ctx }) {
           </div>
 
 
+          <div className="panel next-panel next-panel-top" style={{ marginBottom: "14px" }}>
+
+            <PanelTitle
+              title="What's Next?"
+            />
+
+
+            <div className="next-icon">
+              {isCleaned ? "✓" : "⚙"}
+            </div>
+
+
+            <p>
+              {isCleaned
+                ? `Every issue was resolved — ${affectedRows.toLocaleString()} row${
+                    affectedRows === 1 ? "" : "s"
+                  } fixed. See exactly what changed, or grab the cleaned data.`
+                : `${affectedRows.toLocaleString()} row${
+                    affectedRows === 1 ? "" : "s"
+                  } need cleaning before this dataset is visible to its branch. Configure how, then Apply.`}
+            </p>
+
+
+            {isCleaned ? (
+              <button
+                className="review-quarantine-button"
+                onClick={() => navigate("downloads")}
+              >
+                Go to Downloads
+              </button>
+            ) : (
+              isAdmin && (
+                <button
+                  className="review-quarantine-button"
+                  onClick={handleConfigureCleaning}
+                >
+                  Configure Cleaning
+                </button>
+              )
+            )}
+
+          </div>
+
+
           {!isCleaned && (
             <div className="warning-banner" style={{ marginBottom: "14px" }}>
               <div className="warning-symbol">!</div>
@@ -465,50 +509,6 @@ function Dashboard({ ctx }) {
                 )}
 
               </div>
-
-            </div>
-
-
-            <div className="panel next-panel">
-
-              <PanelTitle
-                title="What's Next?"
-              />
-
-
-              <div className="next-icon">
-                {isCleaned ? "✓" : "⚙"}
-              </div>
-
-
-              <p>
-                {isCleaned
-                  ? `Every issue was resolved — ${affectedRows.toLocaleString()} row${
-                      affectedRows === 1 ? "" : "s"
-                    } fixed. See exactly what changed, or grab the cleaned data.`
-                  : `${affectedRows.toLocaleString()} row${
-                      affectedRows === 1 ? "" : "s"
-                    } need cleaning before this dataset is visible to its branch. Configure how, then Apply.`}
-              </p>
-
-
-              {isCleaned ? (
-                <button
-                  className="review-quarantine-button"
-                  onClick={() => navigate("downloads")}
-                >
-                  Go to Downloads
-                </button>
-              ) : (
-                isAdmin && (
-                  <button
-                    className="review-quarantine-button"
-                    onClick={handleConfigureCleaning}
-                  >
-                    Configure Cleaning
-                  </button>
-                )
-              )}
 
             </div>
 

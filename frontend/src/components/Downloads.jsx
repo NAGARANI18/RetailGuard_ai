@@ -38,6 +38,7 @@ function Downloads({ ctx }) {
 
   const [previewColumns, setPreviewColumns] = useState([]);
   const [previewRows, setPreviewRows] = useState([]);
+  const [previewTotalRows, setPreviewTotalRows] = useState(0);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
 
@@ -74,6 +75,7 @@ function Downloads({ ctx }) {
         if (matrix.length === 0) {
           setPreviewColumns([]);
           setPreviewRows([]);
+          setPreviewTotalRows(0);
           return;
         }
 
@@ -82,18 +84,29 @@ function Downloads({ ctx }) {
             String(header || `Column ${index + 1}`).trim()
         );
 
-        const rows = matrix.slice(1).map((values) => {
-          const row = {};
+        // Only the rows actually shown (PREVIEW_ROW_LIMIT) are ever
+        // turned into row objects — a cleaned dataset can be tens of
+        // thousands of rows, and building (and storing in React
+        // state) an object for every single one of them when at most
+        // 200 are ever rendered was pure wasted work on every visit
+        // to this page. The true total still comes from the full
+        // parsed matrix, just without the per-row object-building
+        // cost for rows nobody sees.
+        const rows = matrix
+          .slice(1, 1 + PREVIEW_ROW_LIMIT)
+          .map((values) => {
+            const row = {};
 
-          headers.forEach((header, index) => {
-            row[header] = values[index] ?? "";
+            headers.forEach((header, index) => {
+              row[header] = values[index] ?? "";
+            });
+
+            return row;
           });
-
-          return row;
-        });
 
         setPreviewColumns(headers);
         setPreviewRows(rows);
+        setPreviewTotalRows(matrix.length - 1);
       } catch (err) {
         if (!cancelled) {
           setPreviewError(
@@ -197,25 +210,23 @@ function Downloads({ ctx }) {
                       </tr>
                     </thead>
                     <tbody>
-                      {previewRows
-                        .slice(0, PREVIEW_ROW_LIMIT)
-                        .map((row, index) => (
-                          <tr key={index}>
-                            {previewColumns.map((column) => (
-                              <td key={column}>
-                                {formatValue(row[column])}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
+                      {previewRows.map((row, index) => (
+                        <tr key={index}>
+                          {previewColumns.map((column) => (
+                            <td key={column}>
+                              {formatValue(row[column])}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
 
-                {previewRows.length > PREVIEW_ROW_LIMIT && (
+                {previewTotalRows > PREVIEW_ROW_LIMIT && (
                   <p style={{ margin: "10px 17px 16px", opacity: 0.65 }}>
                     Showing the first {PREVIEW_ROW_LIMIT} of{" "}
-                    {previewRows.length.toLocaleString()} rows —
+                    {previewTotalRows.toLocaleString()} rows —
                     download the full CSV above for everything.
                   </p>
                 )}

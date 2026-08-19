@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   CartesianGrid,
+  Legend,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -155,12 +156,22 @@ function QualityTrends({ ctx }) {
     };
   }, [selectedBranchId]);
 
+  // Before cleaning (scored at detection time, always present once
+  // analyzed) vs after (only present once/if this dataset was
+  // actually cleaned — null, not 0, so the "after" line only draws
+  // where cleaning actually happened instead of implying every
+  // upload scored zero before its Apply step).
   const chartData = trendPoints.map((point) => ({
     date: formatDate(point.uploaded_at),
     fullDate: formatDateTime(point.uploaded_at),
-    score: point.quality_score,
+    beforeScore: point.quality_score,
+    afterScore: point.cleaned_quality_score ?? null,
     filename: point.filename,
   }));
+
+  const hasAnyCleanedPoint = chartData.some(
+    (point) => point.afterScore !== null
+  );
 
   return (
     <div className="screen-container">
@@ -259,7 +270,7 @@ function QualityTrends({ ctx }) {
 
       <div className="panel">
         <h3 style={{ margin: 0, padding: "16px 17px", borderBottom: "1px solid var(--rg-border)", fontSize: "14px" }}>
-          Quality score over time
+          Quality score over time — before vs. after cleaning
           {selectedBranchId && (
             <span className="trend-chart-subtitle">
               {isAdmin
@@ -308,7 +319,12 @@ function QualityTrends({ ctx }) {
                   width={34}
                 />
                 <Tooltip
-                  formatter={(value) => [`${value}%`, "Quality score"]}
+                  formatter={(value, name) => [
+                    value === null || value === undefined
+                      ? "Not cleaned yet"
+                      : `${value}%`,
+                    name,
+                  ]}
                   labelFormatter={(_, payload) =>
                     payload?.[0]?.payload?.fullDate || ""
                   }
@@ -318,14 +334,30 @@ function QualityTrends({ ctx }) {
                     fontSize: 12,
                   }}
                 />
+                <Legend
+                  wrapperStyle={{ fontSize: 11, paddingTop: 8 }}
+                />
                 <Line
                   type="monotone"
-                  dataKey="score"
-                  stroke="#16a66a"
+                  dataKey="beforeScore"
+                  name="Before cleaning"
+                  stroke="#d99000"
                   strokeWidth={2.5}
-                  dot={{ r: 3, fill: "#16a66a" }}
+                  dot={{ r: 3, fill: "#d99000" }}
                   activeDot={{ r: 5 }}
                 />
+                {hasAnyCleanedPoint && (
+                  <Line
+                    type="monotone"
+                    dataKey="afterScore"
+                    name="After cleaning"
+                    stroke="#16a66a"
+                    strokeWidth={2.5}
+                    dot={{ r: 3, fill: "#16a66a" }}
+                    activeDot={{ r: 5 }}
+                    connectNulls={false}
+                  />
+                )}
               </LineChart>
             </ResponsiveContainer>
           )}
