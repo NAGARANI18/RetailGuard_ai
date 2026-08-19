@@ -9,6 +9,7 @@ import pandas as pd
 from app.models import Branch, Dataset
 from app.services.fingerprint import (
     compute_row_fingerprint,
+    compute_row_fingerprints,
     find_cross_file_duplicates,
     store_fingerprints,
 )
@@ -59,16 +60,24 @@ async def test_resubmitted_file_is_flagged_on_second_upload(
             "Product": ["Widget", "Gadget"],
         }
     )
+    row_fingerprints = compute_row_fingerprints(df)
 
     # Nothing stored yet — a same-day upload finds no matches.
     assert (
-        find_cross_file_duplicates(db_session, df, branch.id) == {}
+        find_cross_file_duplicates(
+            db_session, row_fingerprints, branch.id
+        )
+        == {}
     )
 
-    store_fingerprints(db_session, dataset.id, branch.id, df)
+    store_fingerprints(
+        db_session, dataset.id, branch.id, row_fingerprints
+    )
 
     # The exact same rows uploaded again ("day 2") must now match.
-    matches = find_cross_file_duplicates(db_session, df, branch.id)
+    matches = find_cross_file_duplicates(
+        db_session, row_fingerprints, branch.id
+    )
 
     assert set(matches.keys()) == {0, 1}
     assert matches[0]["first_seen_dataset_id"] == dataset.id
@@ -92,11 +101,16 @@ async def test_duplicate_check_is_scoped_per_branch(db_session):
     db_session.refresh(dataset)
 
     df = pd.DataFrame({"Order ID": [1], "Product": ["Widget"]})
+    row_fingerprints = compute_row_fingerprints(df)
 
-    store_fingerprints(db_session, dataset.id, branch_a.id, df)
+    store_fingerprints(
+        db_session, dataset.id, branch_a.id, row_fingerprints
+    )
 
     # Branch B uploading the identical row must NOT be flagged —
     # two independent branches can legitimately have similar data.
-    matches = find_cross_file_duplicates(db_session, df, branch_b.id)
+    matches = find_cross_file_duplicates(
+        db_session, row_fingerprints, branch_b.id
+    )
 
     assert matches == {}

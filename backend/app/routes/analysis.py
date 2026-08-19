@@ -15,6 +15,7 @@ from app.services.auto_cleaner import auto_clean_dataset, PreprocessingOptions
 from app.services.db_writer import record_dataset_analysis
 from app.services.rules_engine import get_effective_rules
 from app.services.fingerprint import (
+    compute_row_fingerprints,
     find_cross_file_duplicates,
     store_fingerprints,
     ROLLING_WINDOW_DAYS,
@@ -170,40 +171,47 @@ def row_to_dict(row):
 # =========================================================
 
 def build_missing_records(df):
+    """
+    Was a per-cell Python loop over every row via df.iterrows() — the
+    single slowest thing in analysis, since it ran unconditionally on
+    the whole dataset (iterrows() reconstructs a Series per row, and
+    the nested per-column pd.isna() call multiplies that by column
+    count too). df.isna() below does the same check in one vectorized,
+    C-level pass over the entire frame; the only Python-level loop
+    left walks just the rows that actually have something missing —
+    a small fraction of a typical dataset, not all of it.
+    """
 
     records = []
 
-    for index, row in df.iterrows():
+    if df.empty:
+        return records
 
-        missing_columns = []
+    na_mask = df.isna()
+    rows_with_missing = na_mask.any(axis=1)
 
-        for column in df.columns:
+    if not rows_with_missing.any():
+        return records
 
-            try:
+    for index in df.index[rows_with_missing]:
 
-                if pd.isna(row[column]):
+        missing_columns = [
+            str(column)
+            for column in df.columns
+            if na_mask.at[index, column]
+        ]
 
-                    missing_columns.append(
-                        str(column)
-                    )
+        records.append({
 
-            except Exception:
+            "row": int(index),
 
-                pass
+            "columns": missing_columns,
 
-        if missing_columns:
+            "values": row_to_dict(df.loc[index]),
 
-            records.append({
+            "issue_type": "missing_values"
 
-                "row": int(index),
-
-                "columns": missing_columns,
-
-                "values": row_to_dict(row),
-
-                "issue_type": "missing_values"
-
-            })
+        })
 
     return records
 
@@ -762,9 +770,15 @@ def run_analysis(dataset_id: str, db: Session) -> dict:
 
     try:
 
+        # Computed once here and reused down in the persistence step
+        # below (store_fingerprints) — hashing every row is real,
+        # unavoidable per-row work, so doing it twice for the same
+        # dataframe in the same request was pure waste.
+        row_fingerprints = compute_row_fingerprints(df)
+
         cross_file_matches = (
             find_cross_file_duplicates(
-                db, df, branch_id
+                db, row_fingerprints, branch_id
             )
         )
 
@@ -775,6 +789,7 @@ def run_analysis(dataset_id: str, db: Session) -> dict:
             repr(exc)
         )
 
+        row_fingerprints = {}
         cross_file_matches = {}
 
     # =====================================================
@@ -1588,7 +1603,7 @@ def run_analysis(dataset_id: str, db: Session) -> dict:
             db=db,
             dataset_row_id=persisted_dataset.id,
             branch_id=branch_id,
-            df=df,
+            row_fingerprints=row_fingerprints,
         )
 
     except Exception as exc:
