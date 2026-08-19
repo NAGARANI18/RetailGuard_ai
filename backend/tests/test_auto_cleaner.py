@@ -153,6 +153,8 @@ def test_cross_file_duplicate_is_never_dropped():
     assert dropped == []
     assert duplicate_records[0]["action"] == "flagged"
     assert len(cleaned_df) == 2
+    assert "earlier upload" in cleaned_df.loc[1, "Flagged"]
+    assert cleaned_df.loc[0, "Flagged"] == ""
 
 
 def test_outlier_is_flagged_but_never_modified():
@@ -175,6 +177,29 @@ def test_outlier_is_flagged_but_never_modified():
     assert cleaned_df.loc[3, "price"] == 500
     assert outlier_records[0]["action"] == "flagged"
     assert outlier_records[0]["cleaned_value"] is None
+    assert "price" in cleaned_df.loc[3, "Flagged"]
+    assert cleaned_df.loc[0, "Flagged"] == ""
+
+
+def test_flag_column_survives_to_the_written_csv_and_avoids_collision():
+    # A dataset that already has a real "Flagged" column of its own
+    # must not have that column silently overwritten — the generated
+    # one gets a suffixed name instead.
+    df = pd.DataFrame({"price": [10, 500], "Flagged": ["mine", "mine"]})
+
+    outlier_records = [
+        {"row": 1, "column": "price", "value": 500, "values": {}},
+    ]
+
+    cleaned_df, _dropped, _summary = auto_clean_dataset(
+        df, [], [], [], [], outlier_records
+    )
+
+    # The real column is untouched...
+    assert list(cleaned_df["Flagged"]) == ["mine", "mine"]
+    # ...and RetailGuard's own flag reason lives under a different name.
+    assert "price" in cleaned_df.loc[1, "Flagged (RetailGuard)"]
+    assert cleaned_df.loc[0, "Flagged (RetailGuard)"] == ""
 
 
 def test_a_dropped_row_is_skipped_by_later_steps():

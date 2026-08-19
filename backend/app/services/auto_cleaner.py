@@ -99,6 +99,17 @@ happens.
 A row can be dropped for more than one reason (e.g. a duplicate that's
 also missing a value) — once a row is dropped, later steps skip it
 rather than acting on a row that's already gone.
+
+The "Flagged" column
+---------------------
+cleaned_df always carries one extra column beyond the source data's
+own: "Flagged" (or a suffixed variant if a real column is already
+named that). Blank for a normal row; for a flagged row (a statistical
+outlier, a duplicate deliberately left in place) it holds a
+semicolon-joined, human-readable reason. Without this a flagged row
+was indistinguishable from a fully clean one the moment it landed in
+the exported CSV — visible only by opening that issue category's own
+detail report.
 """
 
 from dataclasses import dataclass
@@ -379,6 +390,19 @@ def auto_clean_dataset(
     working = df.copy()
     dropped_rows = set()
 
+    # A "flagged" row (kept, but with an issue nothing was allowed to
+    # touch — a statistical outlier, a duplicate left in place) used
+    # to be invisible once it landed in the clean dataset: same as any
+    # other row, no marker anywhere. This collects why each row was
+    # flagged so it can be written into the clean CSV itself as a
+    # "Flagged" column, not just buried in a per-category report.
+    flag_reasons: Dict[int, List[str]] = {}
+
+    def _add_flag(row: int, reason: str) -> None:
+        reasons = flag_reasons.setdefault(row, [])
+        if reason not in reasons:
+            reasons.append(reason)
+
     # -----------------------------------------------------
     # 1. DUPLICATES
     # -----------------------------------------------------
@@ -398,10 +422,12 @@ def auto_clean_dataset(
         if record.get("cross_file_duplicate"):
             record["action"] = "flagged"
             record["cleaned_value"] = None
+            _add_flag(row, "Duplicate of a row from an earlier upload")
             continue
 
         if not options.remove_duplicates:
             record["action"] = "flagged"
+            _add_flag(row, "Duplicate row (duplicates not removed)")
             record["cleaned_value"] = None
             continue
 
@@ -649,6 +675,30 @@ def auto_clean_dataset(
         # "no_action" (default) — flagged only, never modified
         record["action"] = "flagged"
         record["cleaned_value"] = None
+        _add_flag(
+            row,
+            f"Statistical outlier in '{column}'"
+            if column
+            else "Statistical outlier",
+        )
+
+    # -----------------------------------------------------
+    # FLAG COLUMN — written into the surviving data itself so a
+    # flagged row (kept, but carrying something an admin should
+    # still look at — a statistical outlier, a duplicate left in
+    # place) is visible right there in the clean CSV and its preview,
+    # not just buried in a per-category report nobody opens. Blank
+    # for every row with nothing flagged. Named defensively in case a
+    # real column in the source data is already called "Flagged".
+    # -----------------------------------------------------
+
+    flag_column = "Flagged"
+    while flag_column in working.columns:
+        flag_column = f"{flag_column} (RetailGuard)"
+
+    working[flag_column] = [
+        "; ".join(flag_reasons.get(row, [])) for row in working.index
+    ]
 
     # -----------------------------------------------------
     # SURVIVING ROWS
