@@ -276,3 +276,80 @@ async def test_no_quarantine_endpoints_remain(client):
 
     response = await client.get("/review/quarantine/some-file.csv")
     assert response.status_code == 404
+
+
+async def test_data_anomaly_detected_before_apply_and_left_untouched_after(
+    client,
+):
+    """
+    End-to-end for the "Data Anomalies" feature: a row with 3+
+    simultaneous issues (missing, wrong type, out of range) must show
+    up as a detected anomaly BEFORE Apply is ever clicked (so
+    Preprocessing can show the count up front), and then survive
+    Apply completely untouched -- even with every strategy set to
+    actively fix its individual issues -- flagged for manual review
+    instead of filled/coerced/clipped.
+    """
+    csv_bytes = (
+        b"id,note,price,quantity\n"
+        b"1,ok,10.00,5\n"
+        b"2,,notanumber,-3\n"  # missing + wrong type + out of range
+    )
+
+    upload_response = await client.post(
+        "/upload",
+        files={"file": ("anomaly.csv", csv_bytes, "text/csv")},
+    )
+    dataset_id = upload_response.json()["dataset_id"]
+
+    # ---- Detection: the anomaly must already be visible here ----
+    start_response = await client.post(f"/analysis/{dataset_id}/start")
+    detect_job = await _poll_until_done(
+        client, start_response.json()["job_id"]
+    )
+    assert detect_job["status"] == "completed", detect_job
+
+    detect_result = detect_job["result"]
+    assert detect_result["issues"]["data_anomalies"] == 1
+
+    anomaly_slice = next(
+        item
+        for item in detect_result["issue_distribution"]
+        if item["name"] == "Data Anomalies"
+    )
+    assert anomaly_slice["count"] == 1
+    assert detect_result["details"]["anomalies"]["records"][0]["row"] == 1
+
+    # ---- Cleaning: every strategy set to actively fix its issue --
+    # the anomalous row must still come out completely untouched.
+    clean_start = await client.post(
+        f"/analysis/{dataset_id}/clean/start",
+        json={
+            "missing_values": "fill_mode",
+            "wrong_data_types": "coerce",
+            "out_of_range": "clip",
+            "remove_duplicates": True,
+        },
+    )
+    clean_job = await _poll_until_done(
+        client, clean_start.json()["job_id"]
+    )
+    assert clean_job["status"] == "completed", clean_job
+
+    result = clean_job["result"]
+    # Flagged for manual review, not "unfixable" -- an anomaly is a
+    # deliberate hold, not a failed fix attempt.
+    assert result["error_row_count"] == 0
+    assert result["clean_rows"] == 2  # never dropped
+
+    clean_filename = result["clean_file"].rsplit("/", 1)[-1]
+    clean_response = await client.get(
+        f"/review/download/clean/{clean_filename}"
+    )
+    clean_rows = list(csv.DictReader(io.StringIO(clean_response.text)))
+
+    anomalous_row = next(r for r in clean_rows if r["id"] == "2")
+    assert anomalous_row["note"] == ""
+    assert anomalous_row["price"] == "notanumber"
+    assert anomalous_row["quantity"] == "-3"
+    assert "Data anomaly" in anomalous_row["Flagged"]

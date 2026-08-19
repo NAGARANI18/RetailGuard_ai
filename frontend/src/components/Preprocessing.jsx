@@ -60,6 +60,7 @@ function Preprocessing({ ctx }) {
   const wrongTypeCount = Number(issues.wrong_data_types || 0);
   const outOfRangeCount = Number(issues.out_of_range || 0);
   const outlierCount = Number(issues.outliers || 0);
+  const anomalyCount = Number(issues.data_anomalies || 0);
 
   useEffect(() => {
     if (!pendingDatasetId) {
@@ -258,6 +259,16 @@ function Preprocessing({ ctx }) {
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="panel preprocessing-card preprocessing-card-readonly">
+          <h3>Data Anomalies ({anomalyCount.toLocaleString()})</h3>
+          <p className="preprocessing-card-note">
+            Rows with 3+ issues at once — too broken to trust an
+            automatic fix on. Always flagged for manual review,
+            never filled, coerced, clipped, or dropped, no matter
+            what's chosen above.
+          </p>
         </div>
 
       </div>

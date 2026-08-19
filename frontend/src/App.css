@@ -771,6 +771,14 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .preprocessing-card select { width: 100%; padding: 11px 12px; border: 1px solid var(--rg-border); background: #fff; color: var(--rg-text); border-radius: 8px; font-size: 12.5px; outline: 0; }
 .preprocessing-card select:focus { border-color: var(--rg-blue); box-shadow: 0 0 0 3px var(--rg-blue-soft); }
 
+/* Data Anomalies — the one preprocessing card with nothing to
+   configure. No strategy select; a plain note instead, so it reads
+   as informational rather than another dropdown a user might expect
+   to change something. */
+.preprocessing-card-readonly { background: var(--rg-danger-soft); border-color: #f3c8cb; }
+.preprocessing-card-readonly h3 { color: var(--rg-danger); }
+.preprocessing-card-note { margin: 0; color: var(--rg-text-secondary); font-size: 12px; line-height: 1.55; }
+
 .preprocessing-toggle { display: flex; align-items: center; gap: 11px; font-size: 12.5px; color: var(--rg-text); cursor: pointer; }
 .preprocessing-toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
 .preprocessing-toggle-track { position: relative; flex: 0 0 auto; width: 38px; height: 21px; border-radius: 999px; background: var(--rg-border-strong); transition: background .15s ease; }

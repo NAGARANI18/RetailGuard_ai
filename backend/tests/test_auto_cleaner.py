@@ -229,3 +229,189 @@ def test_a_dropped_row_is_skipped_by_later_steps():
     assert dropped == [1]
     assert missing_records[0]["action"] == "dropped"
     assert len(cleaned_df) == 1
+
+
+def test_row_with_three_simultaneous_issues_is_flagged_as_a_data_anomaly():
+    df = pd.DataFrame(
+        {
+            "note": ["ok", None],
+            "price": ["9.99", "notanumber"],
+            "quantity": [5, -3],
+        }
+    )
+
+    missing_records = [{"row": 1, "columns": ["note"], "values": {}}]
+    wrong_type_records = [
+        {
+            "row": 1,
+            "column": "price",
+            "expected_type": "numeric",
+            "values": {},
+        }
+    ]
+    out_of_range_records = [{"row": 1, "column": "quantity", "values": {}}]
+
+    # Every strategy set to actively fix its issue -- none of them
+    # should get the chance to run on this row.
+    options = PreprocessingOptions(
+        missing_strategy="fill_mode",
+        wrong_type_strategy="coerce",
+        out_of_range_strategy="clip",
+        remove_duplicates=True,
+    )
+
+    cleaned_df, dropped, _summary = auto_clean_dataset(
+        df,
+        missing_records,
+        [],
+        wrong_type_records,
+        out_of_range_records,
+        [],
+        None,
+        options,
+    )
+
+    assert dropped == [], (
+        "an anomalous row must never be dropped automatically"
+    )
+    assert len(cleaned_df) == 2
+
+    for record in (
+        missing_records[0],
+        wrong_type_records[0],
+        out_of_range_records[0],
+    ):
+        assert record["action"] == "flagged"
+        assert record["cleaned_value"] is None
+
+    # Genuinely untouched -- none of the active fixes were allowed to run.
+    assert pd.isna(cleaned_df.loc[1, "note"])
+    assert cleaned_df.loc[1, "price"] == "notanumber"
+    assert cleaned_df.loc[1, "quantity"] == -3
+
+    assert "Data anomaly" in cleaned_df.loc[1, "Flagged"]
+    assert cleaned_df.loc[0, "Flagged"] == ""
+
+
+def test_anomaly_overrides_an_explicit_drop_rows_strategy():
+    df = pd.DataFrame(
+        {
+            "note": ["ok", None],
+            "price": ["9.99", "notanumber"],
+            "quantity": [5, -3],
+        }
+    )
+
+    missing_records = [{"row": 1, "columns": ["note"], "values": {}}]
+    wrong_type_records = [
+        {
+            "row": 1,
+            "column": "price",
+            "expected_type": "numeric",
+            "values": {},
+        }
+    ]
+    out_of_range_records = [{"row": 1, "column": "quantity", "values": {}}]
+
+    options = PreprocessingOptions(
+        missing_strategy="drop_rows",
+        wrong_type_strategy="drop_rows",
+        out_of_range_strategy="drop_rows",
+        remove_duplicates=True,
+    )
+
+    cleaned_df, dropped, _summary = auto_clean_dataset(
+        df,
+        missing_records,
+        [],
+        wrong_type_records,
+        out_of_range_records,
+        [],
+        None,
+        options,
+    )
+
+    assert dropped == [], (
+        "being anomalous overrides even an admin's explicit "
+        "'drop rows' choice for its individual issues"
+    )
+    assert len(cleaned_df) == 2
+    assert missing_records[0]["action"] == "flagged"
+
+
+def test_two_simultaneous_issues_is_not_an_anomaly():
+    df = pd.DataFrame(
+        {
+            "note": ["ok", None],
+            "price": ["9.99", "notanumber"],
+        }
+    )
+
+    missing_records = [{"row": 1, "columns": ["note"], "values": {}}]
+    wrong_type_records = [
+        {
+            "row": 1,
+            "column": "price",
+            "expected_type": "numeric",
+            "values": {},
+        }
+    ]
+
+    options = PreprocessingOptions(
+        missing_strategy="fill_mode", wrong_type_strategy="coerce"
+    )
+
+    cleaned_df, dropped, _summary = auto_clean_dataset(
+        df, missing_records, [], wrong_type_records, [], [], None, options
+    )
+
+    # Below the anomaly threshold -- normal per-category handling
+    # applies. "notanumber" genuinely can't be coerced, so this is a
+    # real unfixable drop, not an anomaly.
+    assert dropped == [1]
+    assert wrong_type_records[0]["action"] == "dropped"
+    assert wrong_type_records[0]["unfixable"] is True
+
+
+def test_outliers_dont_count_toward_the_anomaly_threshold():
+    df = pd.DataFrame(
+        {
+            "note": ["ok", None],
+            "price": ["9.99", "notanumber"],
+            "quantity": [5, 999999],
+        }
+    )
+
+    missing_records = [{"row": 1, "columns": ["note"], "values": {}}]
+    wrong_type_records = [
+        {
+            "row": 1,
+            "column": "price",
+            "expected_type": "numeric",
+            "values": {},
+        }
+    ]
+    outlier_records = [
+        {"row": 1, "column": "quantity", "value": 999999, "values": {}}
+    ]
+
+    options = PreprocessingOptions(
+        missing_strategy="fill_mode", wrong_type_strategy="coerce"
+    )
+
+    cleaned_df, dropped, _summary = auto_clean_dataset(
+        df,
+        missing_records,
+        [],
+        wrong_type_records,
+        [],
+        outlier_records,
+        None,
+        options,
+    )
+
+    # Only 2 non-outlier issue types on this row -- still below the
+    # threshold, so this is a real unfixable drop, not an anomaly.
+    assert dropped == [1]
+    assert wrong_type_records[0]["action"] == "dropped"
+    assert outlier_records[0]["action"] == "dropped"

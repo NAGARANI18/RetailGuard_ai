@@ -110,6 +110,25 @@ semicolon-joined, human-readable reason. Without this a flagged row
 was indistinguishable from a fully clean one the moment it landed in
 the exported CSV — visible only by opening that issue category's own
 detail report.
+
+Data Anomalies
+--------------
+A row touched by 3 or more of missing_values / duplicates /
+wrong_data_types / out_of_range at once (statistical_outliers don't
+count toward this — see below) is a data anomaly: too broken, in too
+many independent ways at once, to trust any single-column automatic
+fix on. Every one of its records across every category gets
+`action = "flagged"` and the same "Data anomaly" reason in the
+Flagged column above — never filled, coerced, clipped, or dropped,
+regardless of what strategy is selected for its individual issues.
+This overrides every other rule in this file, including an admin's
+explicit "drop rows" choice for one of its issue types: dropping is
+itself an automatic action, and discarding a row this broken without
+a human actually looking at it risks losing real business data along
+with the noise. Statistical outliers are excluded from the count
+deliberately — they already get their own "flagged, never modified"
+treatment as often-legitimate unusual data, so counting them here too
+would flag nearly every row carrying just one extra outlier value.
 """
 
 from dataclasses import dataclass
@@ -358,6 +377,62 @@ def _resolve_bound(
 
 
 # =========================================================
+# DATA ANOMALIES — see the module docstring's "Data Anomalies"
+# section for the full rule. Factored out to module scope (not just
+# inline in auto_clean_dataset() below) so analysis.py's detection
+# pass can compute the exact same rows/count *before* cleaning ever
+# runs — an admin should see "N data anomalies" on the Preprocessing
+# screen up front, not discover it only after clicking Apply.
+# =========================================================
+
+ANOMALY_THRESHOLD = 3
+
+ANOMALY_ISSUE_LABELS = {
+    "missing_values": "Missing Values",
+    "duplicates": "Duplicates",
+    "wrong_data_types": "Wrong Data Types",
+    "out_of_range": "Out of Range",
+}
+
+
+def compute_anomaly_rows(
+    missing_records: List[Dict[str, Any]],
+    duplicate_records: List[Dict[str, Any]],
+    wrong_type_records: List[Dict[str, Any]],
+    out_of_range_records: List[Dict[str, Any]],
+) -> Dict[int, set]:
+    """
+    {row_index: {issue types touching it}} for every row hit by
+    ANOMALY_THRESHOLD or more of missing_values / duplicates /
+    wrong_data_types / out_of_range at once. statistical_outliers is
+    deliberately not one of the inputs here — see the module
+    docstring for why.
+    """
+
+    rows_by_issue_type: Dict[int, set] = {}
+
+    for issue_type, records in (
+        ("missing_values", missing_records),
+        ("duplicates", duplicate_records),
+        ("wrong_data_types", wrong_type_records),
+        ("out_of_range", out_of_range_records),
+    ):
+        for record in records:
+            row = record.get("row")
+
+            if row is None:
+                continue
+
+            rows_by_issue_type.setdefault(row, set()).add(issue_type)
+
+    return {
+        row: issue_types
+        for row, issue_types in rows_by_issue_type.items()
+        if len(issue_types) >= ANOMALY_THRESHOLD
+    }
+
+
+# =========================================================
 # MAIN ENTRY POINT
 # =========================================================
 
@@ -403,6 +478,38 @@ def auto_clean_dataset(
         if reason not in reasons:
             reasons.append(reason)
 
+    anomaly_rows = compute_anomaly_rows(
+        missing_records, duplicate_records, wrong_type_records,
+        out_of_range_records,
+    )
+
+    def _flag_if_anomaly(record: Dict[str, Any], row: int) -> bool:
+        """
+        True (and the record fully handled) if this row is a data
+        anomaly — every per-category loop below calls this first and
+        `continue`s on True, before its own dropped_rows / strategy
+        logic ever runs.
+        """
+
+        issue_types = anomaly_rows.get(row)
+
+        if issue_types is None:
+            return False
+
+        record["action"] = "flagged"
+        record["cleaned_value"] = None
+
+        labels = sorted(
+            ANOMALY_ISSUE_LABELS.get(t, t) for t in issue_types
+        )
+        _add_flag(
+            row,
+            f"Data anomaly — {len(issue_types)} simultaneous issues "
+            f"({', '.join(labels)}), needs manual review",
+        )
+
+        return True
+
     # -----------------------------------------------------
     # 1. DUPLICATES
     # -----------------------------------------------------
@@ -410,6 +517,9 @@ def auto_clean_dataset(
     for record in duplicate_records:
 
         row = record["row"]
+
+        if _flag_if_anomaly(record, row):
+            continue
 
         # A cross-file duplicate (this exact row already appeared in
         # an earlier upload) is never dropped automatically, no
@@ -449,6 +559,9 @@ def auto_clean_dataset(
     for record in missing_records:
 
         row = record["row"]
+
+        if _flag_if_anomaly(record, row):
+            continue
 
         if row in dropped_rows:
             record["action"] = "dropped"
@@ -522,6 +635,9 @@ def auto_clean_dataset(
 
         row = record["row"]
 
+        if _flag_if_anomaly(record, row):
+            continue
+
         if row in dropped_rows:
             record["action"] = "dropped"
             record["cleaned_value"] = None
@@ -584,6 +700,9 @@ def auto_clean_dataset(
     for record in out_of_range_records:
 
         row = record["row"]
+
+        if _flag_if_anomaly(record, row):
+            continue
 
         if row in dropped_rows:
             record["action"] = "dropped"
@@ -650,6 +769,9 @@ def auto_clean_dataset(
     for record in outlier_records:
 
         row = record["row"]
+
+        if _flag_if_anomaly(record, row):
+            continue
 
         if row in dropped_rows:
             record["action"] = "dropped"

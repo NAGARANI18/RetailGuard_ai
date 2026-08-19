@@ -59,6 +59,7 @@ const ISSUE_NAME_TO_DETAILS_KEY = {
   Duplicates: "duplicates",
   "Out of Range": "out_of_range",
   "Statistical Outliers": "outliers",
+  "Data Anomalies": "anomalies",
 };
 
 

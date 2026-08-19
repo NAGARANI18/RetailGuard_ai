@@ -11,7 +11,12 @@ from app.paths import UPLOAD_DIR, REPAIR_DIR, CLEAN_DIR, ERROR_DIR
 from app.services.profiler import profile_dataset
 from app.services.validator import validate_dataset
 from app.services.outlier_detector import detect_outliers
-from app.services.auto_cleaner import auto_clean_dataset, PreprocessingOptions
+from app.services.auto_cleaner import (
+    ANOMALY_ISSUE_LABELS,
+    auto_clean_dataset,
+    compute_anomaly_rows,
+    PreprocessingOptions,
+)
 from app.services.db_writer import record_dataset_analysis
 from app.services.rules_engine import get_effective_rules
 from app.services.fingerprint import (
@@ -945,6 +950,47 @@ def run_analysis(dataset_id: str, db: Session) -> dict:
     )
 
     # =====================================================
+    # DATA ANOMALIES — see auto_cleaner.py's module docstring and
+    # compute_anomaly_rows() for the full rule (3+ simultaneous issue
+    # types on one row; statistical outliers excluded from the
+    # count). Computed here too, at detection time — not just when
+    # cleaning actually runs — so the Preprocessing screen can show
+    # this count before an admin even clicks Apply.
+    # =====================================================
+
+    anomaly_rows = compute_anomaly_rows(
+        missing_records, duplicate_records, wrong_type_records,
+        out_of_range_records,
+    )
+
+    anomaly_records = [
+        {
+            "row": int(row),
+            # NOT "columns" -- the frontend treats a record's
+            # "columns" as real dataframe column names to look up in
+            # "values" (see IssueDetails.jsx's describeOriginalValue);
+            # these are issue-category labels, a different thing
+            # entirely, so a distinct key avoids that collision.
+            "issue_types": sorted(issue_types),
+            "values": row_to_dict(df.loc[row]) if row in df.index else {},
+            "issue_type": "data_anomalies",
+            # Not mutated by auto_clean_dataset() the way the other
+            # categories' own records are (it recomputes anomaly rows
+            # from those lists directly, never touches this one) --
+            # set directly here so "View Details" shows something
+            # meaningful even before cleaning has ever run.
+            "action": "flagged",
+            "cleaned_value": None,
+            "reason": (
+                f"{len(issue_types)} simultaneous issues "
+                f"({', '.join(sorted(ANOMALY_ISSUE_LABELS.get(t, t) for t in issue_types))}) "
+                "— needs manual review"
+            ),
+        }
+        for row, issue_types in sorted(anomaly_rows.items())
+    ]
+
+    # =====================================================
     # AFFECTED ROWS
     # =====================================================
 
@@ -1173,6 +1219,14 @@ def run_analysis(dataset_id: str, db: Session) -> dict:
 
             "count":
                 outlier_count
+        },
+
+        {
+            "name":
+                "Data Anomalies",
+
+            "count":
+                len(anomaly_records)
         }
 
     ]
@@ -1487,6 +1541,32 @@ def run_analysis(dataset_id: str, db: Session) -> dict:
             "summary":
                 outliers
 
+        },
+
+        # -------------------------------------------------
+        # DATA ANOMALIES — rows too broken in too many
+        # simultaneous ways to trust an automatic fix on. See
+        # compute_anomaly_rows() in auto_cleaner.py.
+        # -------------------------------------------------
+
+        "anomalies": {
+
+            "count":
+                len(anomaly_records),
+
+            "records":
+                anomaly_records,
+
+            "rows":
+                sorted(r["row"] for r in anomaly_records),
+
+            "description":
+                (
+                    "Rows with 3 or more simultaneous issues at "
+                    "once — always flagged for manual review, "
+                    "never automatically fixed."
+                )
+
         }
 
     }
@@ -1593,7 +1673,10 @@ def run_analysis(dataset_id: str, db: Session) -> dict:
                 out_of_range_count,
 
             "outliers":
-                outlier_count
+                outlier_count,
+
+            "data_anomalies":
+                len(anomaly_records)
 
         },
 
@@ -1664,6 +1747,7 @@ def run_analysis(dataset_id: str, db: Session) -> dict:
                 "duplicates": duplicate_records,
                 "out_of_range": out_of_range_records,
                 "statistical_outliers": outlier_records,
+                "data_anomalies": anomaly_records,
             },
         )
 
@@ -1765,6 +1849,7 @@ def run_cleaning(
         "wrong_data_types": [],
         "out_of_range": [],
         "statistical_outliers": [],
+        "data_anomalies": [],
     }
 
     for issue in (
@@ -1942,6 +2027,7 @@ def run_cleaning(
             "wrong_types": {"records": buckets["wrong_data_types"]},
             "out_of_range": {"records": buckets["out_of_range"]},
             "outliers": {"records": buckets["statistical_outliers"]},
+            "anomalies": {"records": buckets["data_anomalies"]},
         },
     }
 
