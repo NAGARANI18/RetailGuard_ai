@@ -33,11 +33,8 @@ function Downloads({ ctx }) {
     downloadCSV,
     totalRows,
     cleanRows,
-    errorRowCount,
     analysis
   } = ctx;
-
-  const hasErrorReport = Boolean(analysis?.error_file);
 
   const [previewColumns, setPreviewColumns] = useState([]);
   const [previewRows, setPreviewRows] = useState([]);
@@ -129,16 +126,12 @@ function Downloads({ ctx }) {
 
 
             <h2>
-              {hasErrorReport
-                ? "Cleaning Complete — Some Rows Need Attention"
-                : "Analysis Complete — Auto-Cleaned"}
+              Analysis Complete — Auto-Cleaned
             </h2>
 
 
             <p>
-              {hasErrorReport
-                ? "Every fixable issue was resolved automatically. A few rows had a value nothing could fix — see the error report below."
-                : "Every issue was resolved automatically. Here's the cleaned data."}
+              Every issue was resolved automatically. Here's the cleaned data.
             </p>
 
           </div>
@@ -146,9 +139,6 @@ function Downloads({ ctx }) {
 
           <div className="download-summary-note">
             <span>{cleanRows.toLocaleString()} clean</span>
-            {hasErrorReport && (
-              <span>{errorRowCount.toLocaleString()} unfixable</span>
-            )}
             <strong>{Number(totalRows || 0).toLocaleString()} total records</strong>
           </div>
 
@@ -168,24 +158,6 @@ function Downloads({ ctx }) {
                 )
               }
             />
-
-
-            {hasErrorReport && (
-              <DownloadCard
-                title="Error Report"
-                description="Only the rows nothing could automatically fix, and why."
-                rows={
-                  errorRowCount
-                }
-                button="Download Error Report"
-                type="errors"
-                onDownload={() =>
-                  downloadCSV(
-                    "errors"
-                  )
-                }
-              />
-            )}
 
           </div>
 

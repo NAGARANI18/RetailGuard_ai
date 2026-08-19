@@ -214,8 +214,7 @@ function IssueDetails({ ctx }) {
 
               {issueDetailRecords.length > 500 && (
                 <p style={{ marginTop: "15px", opacity: 0.65 }}>
-                  Showing the first 500 rows. The full report is
-                  available through the Error Report download.
+                  Showing the first 500 rows.
                 </p>
               )}
 
@@ -257,13 +256,6 @@ function IssueDetails({ ctx }) {
               onClick={() => downloadCSV("clean")}
             >
               Download Clean CSV
-            </button>
-
-            <button
-              className="save-correct-button"
-              onClick={() => downloadCSV("errors")}
-            >
-              Download Error Report
             </button>
 
           </div>
